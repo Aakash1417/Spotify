@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- audio_service looks up its notification icons by name, so keep them in release builds. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/audio_service_*,@drawable/ic_shuffle_*" />
+    tools:keep="@drawable/audio_service_*,@drawable/ic_shuffle_*,@drawable/ic_stat_spot" />

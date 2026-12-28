@@ -26,6 +26,7 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.aakash.spot.audio',
       androidNotificationChannelName: 'Music playback',
       androidNotificationOngoing: true,
+      androidNotificationIcon: 'drawable/ic_stat_spot',
     ),
   );
   runApp(
