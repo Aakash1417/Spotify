@@ -35,7 +35,11 @@ if ($LASTEXITCODE -eq 0) {
         $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Spot.lnk")
         $link.TargetPath = $exe
         $link.WorkingDirectory = Split-Path $exe
+        # Windows caches the icon it took from the .exe, even after a rebuild
+        # changes it, so point at the icon file instead.
+        $link.IconLocation = "$PSScriptRoot\windows\runner\resources\app_icon.ico,0"
         $link.Save()
+        ie4uinit.exe -show
     }
 }
 exit $LASTEXITCODE
