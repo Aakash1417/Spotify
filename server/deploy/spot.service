@@ -1,0 +1,19 @@
+[Unit]
+Description=Spot music server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=spot
+WorkingDirectory=/opt/spot/server
+Environment=SPOT_DATA_DIR=/var/lib/spot
+Environment=SPOT_MUSIC_DIR=/srv/music
+ExecStart=/opt/spot/server/.venv/bin/python -m uvicorn spot.app:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/spot /srv/music
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
