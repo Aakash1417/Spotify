@@ -19,7 +19,8 @@ Future<void> confirmDeleteSong(
     builder: (dialogContext) => AlertDialog(
       title: const Text('Delete song?'),
       content: Text(
-        'Delete "${song.title}" from your server and this device? This can\'t be undone.',
+        'Delete "${song.title}" from your server and this device? This can\'t be undone. '
+        'You need to be online.',
       ),
       actions: [
         TextButton(
@@ -34,19 +35,17 @@ Future<void> confirmDeleteSong(
     ),
   );
   if (confirmed != true) return;
-  await store.deleteSong(song);
+  String message;
+  try {
+    await store.deleteSong(song);
+    message = 'Deleted ${song.title}';
+  } on ApiException catch (e) {
+    message = e.message;
+  }
   if (!context.mounted) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(
-          store.pendingDeletes.contains(song.id)
-              ? 'Deleted locally. Will delete from server when online.'
-              : 'Deleted ${song.title}',
-        ),
-      ),
-    );
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Lets the user pick an image from their gallery and sets it as the playlist's cover.

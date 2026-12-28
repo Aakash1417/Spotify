@@ -222,8 +222,14 @@ class LibraryStore extends ChangeNotifier {
     }
   }
 
-  /// Deletes [song] locally right away and queues deletion on the server.
+  /// Deletes [song] on the server, then here. This needs the internet, so
+  /// nothing changes on this device if the server can't be reached.
   Future<void> deleteSong(Song song) async {
+    try {
+      await api.deleteSong(song.id);
+    } on ApiException catch (e) {
+      if (!e.notFound) rethrow; // Already gone from the server.
+    }
     final current = library;
     if (current != null) {
       final songs = (current.json['songs'] as List)
@@ -244,17 +250,16 @@ class LibraryStore extends ChangeNotifier {
       ];
       library = Library.fromJson({'songs': songs, 'playlists': playlists});
     }
-    pendingDeletes.add(song.id);
-    _save();
     await _remove([
       if (_files.contains(_audioName(song))) _audioName(song),
       if (_files.contains(_coverName(song))) _coverName(song),
     ]);
+    _save();
     if (!_disposed) notifyListeners();
-    await flushPendingDeletes();
   }
 
-  /// Sends any offline song deletions to the server.
+  /// Sends song deletions queued by older versions of the app, which deleted
+  /// songs offline. Newer versions only delete while online.
   Future<void> flushPendingDeletes() async {
     for (final id in pendingDeletes.toList()) {
       if (_disposed) return;

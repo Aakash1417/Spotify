@@ -362,7 +362,7 @@ void main() {
     expect(Directory('${dir.path}/library/files').listSync(), hasLength(3));
   });
 
-  test('offline song deletion is queued and sent on reconnect', () async {
+  test('deleting a song needs the internet', () async {
     final dir = Directory.systemTemp.createTempSync();
     final library = jsonDecode(_songsJson) as Map<String, dynamic>;
     var online = true;
@@ -385,23 +385,23 @@ void main() {
         return http.Response('data', 200);
       }),
     );
-    var store = LibraryStore(api, dir);
+    final store = LibraryStore(api, dir);
     await store.refresh();
 
-    // Go offline and delete song 2.
+    // Offline: nothing changes here or on the server.
     online = false;
-    await store.deleteSong(store.song(2)!);
-    expect(store.song(2), isNull);
-    expect(store.pendingDeletes, {2});
+    await expectLater(
+      store.deleteSong(store.song(2)!),
+      throwsA(isA<ApiException>()),
+    );
+    expect(store.song(2), isNotNull);
+    expect(store.pendingDeletes, isEmpty);
     expect(deletedOnServer, isEmpty);
 
-    // Reopen app while back online and refresh: pending delete is flushed first.
+    // Online: deleted on the server and removed here.
     online = true;
-    store = LibraryStore(api, dir);
-    expect(store.pendingDeletes, {2});
-    await store.refresh();
+    await store.deleteSong(store.song(2)!);
     expect(deletedOnServer, [2]);
-    expect(store.pendingDeletes, isEmpty);
     expect(store.song(2), isNull);
   });
 

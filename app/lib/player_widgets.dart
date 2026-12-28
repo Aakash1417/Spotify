@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -142,6 +144,83 @@ class PlaylistCover extends StatelessWidget {
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Three green bars that bounce while [playing] and rest as quiet dots when paused.
+class PlayingBars extends StatefulWidget {
+  const PlayingBars({super.key, required this.playing});
+
+  final bool playing;
+
+  @override
+  State<PlayingBars> createState() => _PlayingBarsState();
+}
+
+class _PlayingBarsState extends State<PlayingBars>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.playing) _controller.repeat();
+  }
+
+  @override
+  void didUpdateWidget(PlayingBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playing && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.playing && _controller.isAnimating) {
+      _controller.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.primary;
+    return SizedBox(
+      width: 16,
+      height: 14,
+      child: AnimatedBuilder(
+        animation: _controller,
+        builder: (context, _) {
+          final t = _controller.value * 2 * math.pi;
+          final heights = widget.playing
+              ? [
+                  4 + 9 * (0.5 + 0.5 * math.sin(t)),
+                  4 + 9 * (0.5 + 0.5 * math.sin(t + 2.1)),
+                  4 + 9 * (0.5 + 0.5 * math.sin(t + 4.2)),
+                ]
+              : const [3.0, 3.0, 3.0];
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final h in heights)
+                Container(
+                  width: 3,
+                  height: h,
+                  decoration: BoxDecoration(
+                    color: color,
+                    borderRadius: BorderRadius.circular(1.5),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

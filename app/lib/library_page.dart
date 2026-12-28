@@ -409,12 +409,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
               ),
             ),
             if (active)
-              const Padding(
-                padding: EdgeInsets.only(right: 10),
-                child: Icon(
-                  Icons.more_horiz,
-                  size: 18,
-                  color: Color(0xFF1ED760),
+              Padding(
+                padding: const EdgeInsets.only(right: 10),
+                child: StreamBuilder<bool>(
+                  stream: _player.playingStream,
+                  initialData: _player.playing,
+                  builder: (_, snap) =>
+                      PlayingBars(playing: snap.data ?? false),
                 ),
               ),
           ],
