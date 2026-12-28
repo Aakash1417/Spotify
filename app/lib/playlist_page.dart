@@ -8,6 +8,47 @@ import 'edit_song_page.dart';
 import 'library_store.dart';
 import 'player_widgets.dart';
 
+/// Asks for confirmation, then deletes [song] locally and on the server.
+Future<void> confirmDeleteSong(
+  BuildContext context,
+  LibraryStore store,
+  Song song,
+) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Delete song?'),
+      content: Text(
+        'Delete "${song.title}" from your server and this device? This can\'t be undone.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true) return;
+  await store.deleteSong(song);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          store.pendingDeletes.contains(song.id)
+              ? 'Deleted locally. Will delete from server when online.'
+              : 'Deleted ${song.title}',
+        ),
+      ),
+    );
+}
+
 /// Lets the user pick an image from their gallery and sets it as the playlist's cover.
 Future<void> pickAndUploadPlaylistCover(
   BuildContext context,
@@ -170,6 +211,9 @@ class PlaylistPage extends StatefulWidget {
 }
 
 class _PlaylistPageState extends State<PlaylistPage> {
+  bool _reordering = false;
+  List<Song> _draft = const [];
+
   void _snack(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -224,6 +268,17 @@ class _PlaylistPageState extends State<PlaylistPage> {
     }
   }
 
+  Future<void> _saveOrder() async {
+    final ids = [for (final s in _draft) s.id];
+    setState(() => _reordering = false);
+    try {
+      await widget.store.api.reorderPlaylist(widget.playlist.id, ids);
+      await widget.store.refresh();
+    } on ApiException catch (e) {
+      _snack(e.message);
+    }
+  }
+
   Future<void> _resetCover(Playlist playlist) async {
     try {
       await widget.store.api.deletePlaylistCover(playlist.id);
@@ -252,25 +307,43 @@ class _PlaylistPageState extends State<PlaylistPage> {
   Widget _buildPage(Playlist playlist, List<Song> songs) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(playlist.name),
+        title: Text(_reordering ? 'Reorder playlist' : playlist.name),
         actions: [
-          PopupMenuButton<String>(
-            onSelected: (action) {
-              if (action == 'cover') {
-                pickAndUploadPlaylistCover(context, widget.store, playlist);
-              } else if (action == 'reset_cover') {
-                _resetCover(playlist);
-              }
-            },
-            itemBuilder: (_) => [
-              const PopupMenuItem(value: 'cover', child: Text('Change cover')),
-              if (playlist.coverVersion > 0)
+          if (_reordering) ...[
+            IconButton(
+              tooltip: 'Cancel',
+              icon: const Icon(Icons.close),
+              onPressed: () => setState(() => _reordering = false),
+            ),
+            TextButton(onPressed: _saveOrder, child: const Text('Done')),
+          ] else
+            PopupMenuButton<String>(
+              onSelected: (action) {
+                if (action == 'reorder') {
+                  setState(() {
+                    _draft = List.of(songs);
+                    _reordering = true;
+                  });
+                } else if (action == 'cover') {
+                  pickAndUploadPlaylistCover(context, widget.store, playlist);
+                } else if (action == 'reset_cover') {
+                  _resetCover(playlist);
+                }
+              },
+              itemBuilder: (_) => [
+                if (songs.length > 1)
+                  const PopupMenuItem(value: 'reorder', child: Text('Reorder')),
                 const PopupMenuItem(
-                  value: 'reset_cover',
-                  child: Text('Use song covers'),
+                  value: 'cover',
+                  child: Text('Change cover'),
                 ),
-            ],
-          ),
+                if (playlist.coverVersion > 0)
+                  const PopupMenuItem(
+                    value: 'reset_cover',
+                    child: Text('Use song covers'),
+                  ),
+              ],
+            ),
         ],
       ),
       body: Column(
@@ -314,7 +387,42 @@ class _PlaylistPageState extends State<PlaylistPage> {
             ),
           ),
           Expanded(
-            child: songs.isEmpty
+            child: _reordering
+                ? ReorderableListView.builder(
+                    itemCount: _draft.length,
+                    onReorderItem: (oldIndex, newIndex) {
+                      setState(() {
+                        final song = _draft.removeAt(oldIndex);
+                        _draft.insert(newIndex, song);
+                      });
+                    },
+                    itemBuilder: (context, i) {
+                      final song = _draft[i];
+                      return ListTile(
+                        key: ValueKey(song.id),
+                        leading: SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: CoverArt(store: widget.store, songId: song.id),
+                        ),
+                        title: Text(
+                          song.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        subtitle: Text(
+                          song.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: ReorderableDragStartListener(
+                          index: i,
+                          child: const Icon(Icons.drag_handle),
+                        ),
+                      );
+                    },
+                  )
+                : songs.isEmpty
                 ? const Center(
                     child: Padding(
                       padding: EdgeInsets.all(32),
@@ -372,6 +480,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
                                     _addToAnother(song);
                                   case 'remove':
                                     _remove(song);
+                                  case 'delete':
+                                    confirmDeleteSong(
+                                      context,
+                                      widget.store,
+                                      song,
+                                    );
                                 }
                               },
                               itemBuilder: (_) => const [
@@ -390,6 +504,10 @@ class _PlaylistPageState extends State<PlaylistPage> {
                                 PopupMenuItem(
                                   value: 'remove',
                                   child: Text('Remove from playlist'),
+                                ),
+                                PopupMenuItem(
+                                  value: 'delete',
+                                  child: Text('Delete song'),
                                 ),
                               ],
                             ),

@@ -37,13 +37,28 @@ class FoundSong {
 }
 
 class SearchResults {
-  const SearchResults(this.songs, {this.collection = false});
+  const SearchResults(
+    this.songs, {
+    this.collection = false,
+    this.bestMatch = false,
+    this.missing = const [],
+    this.partial = false,
+  });
 
   final List<FoundSong> songs;
 
   /// Whether these are all the tracks of an album or playlist, rather than
   /// alternatives to choose from.
   final bool collection;
+
+  /// Whether the first song is the one a Spotify link is for.
+  final bool bestMatch;
+
+  /// Titles in the album or playlist that could not be found.
+  final List<String> missing;
+
+  /// Whether only the first 100 songs of a playlist could be read.
+  final bool partial;
 }
 
 class Playlist {
@@ -254,6 +269,14 @@ class Api {
     timeout: const Duration(seconds: 30),
   );
 
+  /// Deletes [songId] from the server.
+  Future<void> deleteSong(int songId) => _send(
+    () => _client.delete(
+      Uri.parse('$server/api/songs/$songId'),
+      headers: headers,
+    ),
+  );
+
   /// Downloads a file from the server to [target].
   Future<void> download(Uri uri, File target) async {
     const stalled = Duration(seconds: 30);
@@ -375,6 +398,14 @@ class Api {
     ),
   );
 
+  Future<void> reorderPlaylist(int playlistId, List<int> songIds) => _send(
+    () => _client.put(
+      Uri.parse('$server/api/playlists/$playlistId/order'),
+      headers: {...headers, 'Content-Type': 'application/json'},
+      body: jsonEncode({'song_ids': songIds}),
+    ),
+  );
+
   Future<void> removeSongFromPlaylist(int playlistId, int songId) => _send(
     () => _client.delete(
       Uri.parse('$server/api/playlists/$playlistId/songs/$songId'),
@@ -394,18 +425,25 @@ class Api {
   /// Finds songs from a name, a YouTube link or a Spotify link.
   Future<SearchResults> search(String query) async {
     final body = await _send(
-      () => _client.get(
-        Uri.parse('$server/api/search').replace(queryParameters: {'q': query}),
-        headers: headers,
+      () => _client.post(
+        Uri.parse('$server/api/search'),
+        headers: {...headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'q': query}),
       ),
-      // Long playlists take a while to match.
-      timeout: const Duration(minutes: 2),
+      // Every song of a playlist is searched for, which adds up for long ones.
+      timeout: const Duration(minutes: 15),
     );
     final json = body as Map<String, dynamic>;
-    return SearchResults([
-      for (final song in json['songs'] as List)
-        FoundSong.fromJson(song as Map<String, dynamic>),
-    ], collection: json['collection'] as bool);
+    return SearchResults(
+      [
+        for (final song in json['songs'] as List)
+          FoundSong.fromJson(song as Map<String, dynamic>),
+      ],
+      collection: json['collection'] as bool,
+      bestMatch: json['best_match'] as bool? ?? false,
+      missing: (json['missing'] as List?)?.cast<String>() ?? const [],
+      partial: json['partial'] as bool? ?? false,
+    );
   }
 
   Uri streamUri(Song song) => Uri.parse('$server/api/songs/${song.id}/stream');

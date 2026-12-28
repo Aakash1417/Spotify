@@ -8,6 +8,7 @@ User=spot
 WorkingDirectory=/opt/spot/server
 Environment=SPOT_DATA_DIR=/var/lib/spot
 Environment=SPOT_MUSIC_DIR=/srv/music
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/spot/browsers
 ExecStart=/opt/spot/server/.venv/bin/python -m uvicorn spot.app:app --host 127.0.0.1 --port 8000
 Restart=on-failure
 NoNewPrivileges=true

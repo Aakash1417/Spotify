@@ -104,9 +104,9 @@ class _SpotAppState extends State<SpotApp> {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.teal,
+          seedColor: const Color(0xFF1ED760),
           brightness: Brightness.dark,
-        ),
+        ).copyWith(primary: const Color(0xFF1ED760), onPrimary: Colors.black),
       ),
       home: _loading
           ? const Scaffold(body: Center(child: CircularProgressIndicator()))

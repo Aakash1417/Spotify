@@ -77,6 +77,9 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     unawaited(_tryRestorePlayback());
     _store.addListener(_store.saveCovers);
     unawaited(_store.saveCovers());
+    if (_store.pendingDeletes.isNotEmpty) {
+      unawaited(_store.flushPendingDeletes());
+    }
     // Only the first launch waits on the server. After that, the saved copy is
     // shown and the list changes only when pulled down.
     if (_store.library == null) _loadAll();
@@ -680,6 +683,13 @@ class _AllSongsPageState extends State<AllSongsPage> {
                                     onSelected: (action) {
                                       if (action == 'add') _addToPlaylist(song);
                                       if (action == 'edit') _edit(song);
+                                      if (action == 'delete') {
+                                        confirmDeleteSong(
+                                          context,
+                                          widget.store,
+                                          song,
+                                        );
+                                      }
                                     },
                                     itemBuilder: (_) => const [
                                       PopupMenuItem(
@@ -689,6 +699,10 @@ class _AllSongsPageState extends State<AllSongsPage> {
                                       PopupMenuItem(
                                         value: 'add',
                                         child: Text('Add to playlist…'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'delete',
+                                        child: Text('Delete song'),
                                       ),
                                     ],
                                   ),

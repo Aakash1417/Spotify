@@ -46,6 +46,18 @@ fi
 export UV_PYTHON_INSTALL_DIR=/opt/spot/python
 (cd /opt/spot/server && /usr/local/bin/uv sync --locked --no-dev --managed-python --python 3.13)
 
+# A browser without a window, for reading whole Spotify playlists.
+export PLAYWRIGHT_BROWSERS_PATH=/opt/spot/browsers
+playwright=/opt/spot/server/.venv/bin/playwright
+if command -v dnf >/dev/null; then
+  dnf -q -y install atk at-spi2-atk at-spi2-core libXcomposite libXdamage libXfixes \
+    libXrandr mesa-libgbm libxkbcommon alsa-lib nss
+else
+  "$playwright" install-deps chromium
+fi
+"$playwright" install --only-shell chromium
+chmod -R a+rX /opt/spot/browsers
+
 if [ ! -x /usr/local/bin/caddy ]; then
   curl -fsSL -o /tmp/spot-caddy "https://caddyserver.com/api/download?os=linux&arch=$arch"
   install -m 755 /tmp/spot-caddy /usr/local/bin/caddy

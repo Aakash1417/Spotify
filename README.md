@@ -41,7 +41,9 @@ Run step 2 again to update. Logs: `sudo journalctl -u spot -u spot-caddy`.
 ## Add songs
 
 Open the **Search** tab and type a song name, or paste a YouTube link or a Spotify song,
-album or playlist link (playlists are limited to their first 100 songs).
+album or playlist link. Several Spotify song links can be pasted together. The server reads a
+whole playlist by opening its page in a browser without a window
+(`server/spot/spotify_page.py`), so the playlist must be public.
 
 1. The server finds matching songs on YouTube Music. Spotify is only used for song names.
 2. The phone downloads the song with yt-dlp and converts it to MP3. This runs on the phone
@@ -83,6 +85,7 @@ The default server address is `defaultServer` in `lib/main.dart`. Release builds
 ```sh
 cd server
 echo 'some-password' | uv run manage.py set-user me
+uv run playwright install --only-shell chromium   # for Spotify playlists
 uv run uvicorn spot.app:app --host 0.0.0.0   # reads songs from server/music/
 uv run pytest
 ```

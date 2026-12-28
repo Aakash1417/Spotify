@@ -22,13 +22,10 @@ class AddSongsView extends StatefulWidget {
   State<AddSongsView> createState() => _AddSongsViewState();
 }
 
-final _spotifyTrackLink = RegExp(r'open\.spotify\.com/track/');
-
 class _AddSongsViewState extends State<AddSongsView> {
   final _input = TextEditingController();
   bool _searching = false;
   SearchResults _results = const SearchResults([]);
-  bool _trackLink = false;
   Playlist? _targetPlaylist;
   String _message =
       'Type a song name, or paste a YouTube link or a Spotify song, album or '
@@ -82,7 +79,6 @@ class _AddSongsViewState extends State<AddSongsView> {
     if (!mounted) return;
     setState(() {
       _searching = false;
-      _trackLink = _spotifyTrackLink.hasMatch(input);
       _results = results;
       _message = message;
     });
@@ -135,7 +131,18 @@ class _AddSongsViewState extends State<AddSongsView> {
         ),
         Expanded(
           child: _searching
-              ? const Center(child: CircularProgressIndicator())
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CircularProgressIndicator(),
+                      if (_input.text.contains('/playlist/')) ...[
+                        const SizedBox(height: 16),
+                        const Text('Finding every song in the playlist…'),
+                      ],
+                    ],
+                  ),
+                )
               : _results.songs.isEmpty
               ? Padding(
                   padding: const EdgeInsets.all(32),
@@ -160,7 +167,7 @@ class _AddSongsViewState extends State<AddSongsView> {
             padding: const EdgeInsets.only(bottom: 8),
             child: FilledButton.icon(
               icon: const Icon(Icons.download),
-              label: Text('Download all (${remaining.length})'),
+              label: Text('Download best matches (${remaining.length})'),
               onPressed: remaining.isEmpty
                   ? null
                   : () {
@@ -173,11 +180,27 @@ class _AddSongsViewState extends State<AddSongsView> {
                     },
             ),
           ),
+        if (_results.partial)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Only the first 100 songs could be read. Search again to retry.',
+            ),
+          ),
+        if (_results.missing.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              'Not found: ${_results.missing.join(', ')}',
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
         Expanded(
           child: ListView.builder(
             itemCount: songs.length,
             itemBuilder: (context, i) =>
-                _tile(songs[i], best: _trackLink && i == 0),
+                _tile(songs[i], best: _results.bestMatch && i == 0),
           ),
         ),
       ],
@@ -198,11 +221,24 @@ class _AddSongsViewState extends State<AddSongsView> {
                 errorBuilder: (_, _, _) => const Icon(Icons.music_note),
               ),
             ),
-      title: Text(song.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (best)
+            Text(
+              'Best match',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.primary,
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          Text(song.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ],
+      ),
       subtitle: Text(
         switch (status?.stage) {
           null => [
-            if (best) 'Best match',
             song.artist,
             song.album,
             formatDuration(song.duration),

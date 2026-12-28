@@ -171,6 +171,17 @@ def set_cover(song_id: int, data: bytes) -> None:
         _saved(db, song_id, path)
 
 
+def delete_song(song_id: int) -> None:
+    """Delete a song from the database and remove its file from disk."""
+    with _scan_lock, connect() as db:
+        row = db.execute("SELECT path FROM songs WHERE id = ?", (song_id,)).fetchone()
+        if row is None:
+            raise SongNotFound
+        path = music_dir() / row["path"]
+        db.execute("DELETE FROM songs WHERE id = ?", (song_id,))
+    path.unlink(missing_ok=True)
+
+
 def _cut_mp3(path: Path, start: float, end: float | None) -> None:
     """Keep only the seconds from [start] to [end] of an MP3, re-encoded at its bitrate.
 

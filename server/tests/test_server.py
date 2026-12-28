@@ -269,6 +269,7 @@ def test_search_by_spotify_link(authed, fake_yt, monkeypatch):
     url = "https://open.spotify.com/intl-de/track/abc?si=1"
     songs = authed.get("/api/search", params={"q": url}).json()["songs"]
     assert [s["id"] for s in songs] == ["studio", "live"]  # the right length comes first
+    assert authed.get("/api/search", params={"q": url}).json()["best_match"] is True
 
     tracks = [
         {"title": t, "subtitle": "A,\xa0B", "duration": 200000} for t in ("One", "Two", "One")
@@ -282,6 +283,70 @@ def test_search_by_spotify_link(authed, fake_yt, monkeypatch):
     ]
     r = authed.get("/api/search", params={"q": "https://open.spotify.com/artist/abc"})
     assert r.status_code == 502
+
+
+def test_several_spotify_track_links(authed, monkeypatch):
+    names = {"1" * 22: "One", "2" * 22: "Two", "3" * 22: "Three"}
+
+    def get(self, url, timeout=None):
+        name = names.get(url.split("/")[-1])
+        entity = {"name": name, "artists": [{"name": "A"}], "duration": 200000}
+        state = {"data": {"entity": entity}} if name else None
+        data = json.dumps({"props": {"pageProps": {"state": state}}})
+        return SimpleNamespace(content=f'<script id="__NEXT_DATA__">{data}</script>'.encode())
+
+    def fake_search(q, kind):
+        if "Three" in q:
+            raise ValueError("YouTube rejected this one")
+        return [{"id": q, "title": q, "artist": "", "album": "", "duration": 200, "cover": None}]
+
+    monkeypatch.setattr(search.requests.Session, "get", get)
+    monkeypatch.setattr(search, "_search", fake_search)
+    # Joined without spaces, as a one-line text field does, and with a repeat.
+    links = [f"https://open.spotify.com/track/{c * 22}" for c in "12341"]
+    r = authed.get("/api/search", params={"q": "".join(links)}).json()
+    assert r["collection"] is True
+    assert [s["title"] for s in r["songs"]] == ["One", "Two"]
+    assert r["missing"] == ["Three", "link 4"]
+
+    # A GET request has no room for this many.
+    many = "".join(links) + "".join(f"https://open.spotify.com/track/{n:022}" for n in range(1500))
+    r = authed.post("/api/search", json={"q": many})
+    assert r.status_code == 200 and len(r.json()["missing"]) == 1502
+
+
+def test_whole_spotify_playlist(authed, monkeypatch):
+    tracks = [(f"Song {n}", "A", 200.0) for n in range(450)]
+    monkeypatch.setattr(search.spotify_page, "playlist_tracks", lambda _: tracks)
+    monkeypatch.setattr(
+        search,
+        "_search",
+        lambda q, kind: [
+            {"id": q, "title": q, "artist": "", "album": "", "duration": 200, "cover": None}
+        ],
+    )
+    query = {"q": "https://open.spotify.com/playlist/abc?si=1"}
+    r = authed.post("/api/search", json=query).json()
+    assert [s["title"] for s in r["songs"]] == [t[0] for t in tracks]
+    assert not r.get("partial")
+
+
+def test_playlist_falls_back_to_embed_page(authed, fake_yt, monkeypatch):
+    tracks = [
+        {"title": "One", "subtitle": "A", "duration": 200000},
+        {"title": "", "subtitle": "", "duration": 0},
+    ]
+
+    def broken(_):
+        raise RuntimeError("layout changed")
+
+    monkeypatch.setattr(search.spotify_page, "playlist_tracks", broken)
+    spotify_page(monkeypatch, {"name": "Mix", "trackList": tracks})
+    query = {"q": "https://open.spotify.com/playlist/abc"}
+    r = authed.get("/api/search", params=query).json()
+    assert [s["title"] for s in r["songs"]] == ["One"]
+    assert r["missing"] == []
+    assert r["partial"] is True
 
 
 def test_search_errors(client, authed, monkeypatch):
@@ -433,6 +498,17 @@ def test_library_has_playlist_order(authed, tmp_path):
             "song_ids": [song_id, other],
         }
     ]
+    assert (
+        authed.put(
+            f"/api/playlists/{p['id']}/order", json={"song_ids": [other, song_id]}
+        ).status_code
+        == 204
+    )
+    assert authed.get("/api/library").json()["playlists"][0]["song_ids"] == [other, song_id]
+    assert [s["id"] for s in authed.get(f"/api/playlists/{p['id']}/songs").json()] == [
+        other,
+        song_id,
+    ]
 
 
 def test_playlist_cover(authed):
@@ -454,6 +530,19 @@ def test_playlist_cover(authed):
     assert authed.delete(f"/api/playlists/{pid}/cover").status_code == 204
     assert authed.get(f"/api/playlists/{pid}/cover").status_code == 404
     assert authed.get("/api/library").json()["playlists"][0]["cover_version"] == 0
+
+
+def test_delete_song(authed, music, tmp_path):
+    song_id, _, _ = upload_song(authed, tmp_path)
+    p = authed.post("/api/playlists", json={"name": "Favs"}).json()
+    authed.post(f"/api/playlists/{p['id']}/songs", json={"song_id": song_id})
+
+    assert authed.delete(f"/api/songs/{song_id}").status_code == 204
+    assert authed.delete(f"/api/songs/{song_id}").status_code == 404
+    lib = authed.get("/api/library").json()
+    assert all(s["id"] != song_id for s in lib["songs"])
+    assert lib["playlists"][0]["song_ids"] == []
+    assert not list((music / "downloads").glob("*"))
 
 
 def test_old_database_is_upgraded(music, tmp_path):

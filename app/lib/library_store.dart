@@ -64,6 +64,9 @@ class LibraryStore extends ChangeNotifier {
   bool syncEverything = false;
   Set<int> syncPlaylists = {};
 
+  /// Song IDs deleted while offline, waiting to be deleted on the server.
+  Set<int> pendingDeletes = {};
+
   /// Null until the first sync since the app was opened.
   final progress = ValueNotifier<SyncProgress?>(null);
 
@@ -85,6 +88,9 @@ class LibraryStore extends ChangeNotifier {
         if (json['server'] == api.server) {
           syncEverything = json['everything'] as bool;
           syncPlaylists = (json['playlists'] as List).cast<int>().toSet();
+          pendingDeletes = ((json['pending_deletes'] as List?) ?? const [])
+              .cast<int>()
+              .toSet();
           library = Library.fromJson(json['library'] as Map<String, dynamic>);
         }
       } on Object {
@@ -93,6 +99,7 @@ class LibraryStore extends ChangeNotifier {
       if (library == null) {
         syncEverything = false;
         syncPlaylists = {};
+        pendingDeletes = {};
         _dir.deleteSync(recursive: true);
       }
     }
@@ -117,6 +124,7 @@ class LibraryStore extends ChangeNotifier {
           'server': api.server,
           'everything': syncEverything,
           'playlists': syncPlaylists.toList(),
+          'pending_deletes': pendingDeletes.toList(),
           'library': library.json,
         }),
       )
@@ -214,7 +222,59 @@ class LibraryStore extends ChangeNotifier {
     }
   }
 
+  /// Deletes [song] locally right away and queues deletion on the server.
+  Future<void> deleteSong(Song song) async {
+    final current = library;
+    if (current != null) {
+      final songs = (current.json['songs'] as List)
+          .where((s) => (s as Map)['id'] != song.id)
+          .toList();
+      final playlists = [
+        for (final p in current.json['playlists'] as List)
+          () {
+            final map = Map<String, dynamic>.from(p as Map);
+            final ids = ((map['song_ids'] as List?) ?? const [])
+                .cast<int>()
+                .where((id) => id != song.id)
+                .toList();
+            map['song_ids'] = ids;
+            map['song_count'] = ids.length;
+            return map;
+          }(),
+      ];
+      library = Library.fromJson({'songs': songs, 'playlists': playlists});
+    }
+    pendingDeletes.add(song.id);
+    _save();
+    await _remove([
+      if (_files.contains(_audioName(song))) _audioName(song),
+      if (_files.contains(_coverName(song))) _coverName(song),
+    ]);
+    if (!_disposed) notifyListeners();
+    await flushPendingDeletes();
+  }
+
+  /// Sends any offline song deletions to the server.
+  Future<void> flushPendingDeletes() async {
+    for (final id in pendingDeletes.toList()) {
+      if (_disposed) return;
+      try {
+        await api.deleteSong(id);
+        pendingDeletes.remove(id);
+        _save();
+      } on ApiException catch (e) {
+        if (e.notFound) {
+          pendingDeletes.remove(id);
+          _save();
+        } else {
+          return; // Still offline or server unreachable; retry later.
+        }
+      }
+    }
+  }
+
   Future<void> refresh({bool scan = false}) async {
+    await flushPendingDeletes();
     if (scan) await api.scan();
     final latest = await api.library();
     if (_disposed) return;

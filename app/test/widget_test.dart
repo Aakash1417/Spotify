@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:spot/add_songs_page.dart';
 import 'package:spot/api.dart';
 import 'package:spot/downloader.dart';
 import 'package:spot/library_page.dart';
@@ -86,7 +87,7 @@ void main() {
           return http.Response.bytes(jpeg, 200);
         }
         if (request.url.path == '/api/search') {
-          expect(request.url.queryParameters, {'q': 'a & b'});
+          expect(jsonDecode(request.body), {'q': 'a & b'});
           return http.Response(_searchJson, 200);
         }
         if (!online) return http.Response('', 503);
@@ -125,6 +126,46 @@ void main() {
         'source_id': 'vid',
       });
     });
+  });
+
+  testWidgets('the best match and missing songs are shown', (tester) async {
+    var response = _searchJson.replaceFirst(
+      'true',
+      'false, "best_match": true',
+    );
+    final api = Api(
+      server: 'https://example.com',
+      token: 'abc',
+      client: MockClient((_) async => http.Response(response, 200)),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AddSongsView(
+            api: api,
+            downloader: Downloader(api, onAdded: () async {}),
+          ),
+        ),
+      ),
+    );
+    Future<void> search() async {
+      await tester.enterText(find.byType(TextField), 'a link');
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+    }
+
+    await search();
+    expect(find.text('Best match'), findsOneWidget);
+
+    response = _searchJson.replaceFirst(
+      'true',
+      'true, "partial": true, "missing": ["Lost"]',
+    );
+    await search();
+    expect(find.text('Best match'), findsNothing);
+    expect(find.text('Not found: Lost'), findsOneWidget);
+    expect(find.text('Download best matches (1)'), findsOneWidget);
+    expect(find.textContaining('Only the first 100'), findsOneWidget);
   });
 
   testWidgets('a failed login shows why', (tester) async {
@@ -319,6 +360,49 @@ void main() {
       '/api/playlists/4/cover',
     ]);
     expect(Directory('${dir.path}/library/files').listSync(), hasLength(3));
+  });
+
+  test('offline song deletion is queued and sent on reconnect', () async {
+    final dir = Directory.systemTemp.createTempSync();
+    final library = jsonDecode(_songsJson) as Map<String, dynamic>;
+    var online = true;
+    final deletedOnServer = <int>[];
+    final api = Api(
+      server: 'https://example.com',
+      token: 'abc',
+      client: MockClient((request) async {
+        if (!online) return http.Response('', 503);
+        if (request.method == 'DELETE' &&
+            request.url.path.startsWith('/api/songs/')) {
+          final id = int.parse(request.url.path.split('/').last);
+          deletedOnServer.add(id);
+          (library['songs'] as List).removeWhere((s) => (s as Map)['id'] == id);
+          return http.Response('', 204);
+        }
+        if (request.url.path == '/api/library') {
+          return http.Response.bytes(utf8.encode(jsonEncode(library)), 200);
+        }
+        return http.Response('data', 200);
+      }),
+    );
+    var store = LibraryStore(api, dir);
+    await store.refresh();
+
+    // Go offline and delete song 2.
+    online = false;
+    await store.deleteSong(store.song(2)!);
+    expect(store.song(2), isNull);
+    expect(store.pendingDeletes, {2});
+    expect(deletedOnServer, isEmpty);
+
+    // Reopen app while back online and refresh: pending delete is flushed first.
+    online = true;
+    store = LibraryStore(api, dir);
+    expect(store.pendingDeletes, {2});
+    await store.refresh();
+    expect(deletedOnServer, [2]);
+    expect(store.pendingDeletes, isEmpty);
+    expect(store.song(2), isNull);
   });
 
   testWidgets('swiping down closes the player', (tester) async {

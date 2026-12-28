@@ -42,7 +42,7 @@ SONG_FIELDS = (
     "s.id, s.title, s.artist, s.album, s.duration, s.size, "
     "s.version, s.audio_version, s.trim_start, s.trim_end, s.added_at"
 )
-SONG_ORDER = "s.title COLLATE NOCASE, s.artist COLLATE NOCASE"
+SONG_ORDER = "s.added_at ASC, s.id ASC"
 
 
 class LoginRequest(BaseModel):
@@ -121,8 +121,7 @@ def whole_library(_: Token):
             )
         }
         for r in db.execute(
-            "SELECT playlist_id, song_id FROM playlist_songs "
-            "ORDER BY added_at ASC, position ASC, song_id ASC"
+            "SELECT playlist_id, song_id FROM playlist_songs ORDER BY position ASC, song_id ASC"
         ):
             playlists[r["playlist_id"]]["song_ids"].append(r["song_id"])
     for p in playlists.values():
@@ -143,6 +142,14 @@ def edit_song(song_id: int, body: EditSongRequest, _: Token):
         raise HTTPException(404, "Song not found") from None
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
+
+
+@app.delete("/api/songs/{song_id}", status_code=204)
+def delete_song(song_id: int, _: Token):
+    try:
+        library.delete_song(song_id)
+    except library.SongNotFound:
+        raise HTTPException(404, "Song not found") from None
 
 
 @app.post("/api/songs", status_code=201)
@@ -177,12 +184,22 @@ def scan(_: Token):
     return library.scan()
 
 
+class SearchRequest(BaseModel):
+    q: str = Field(min_length=1, max_length=1_000_000)
+
+
+@app.post("/api/search")
+def find_songs_by_post(body: SearchRequest, _: Token):
+    """Like GET, but with room for any number of pasted links."""
+    return find_songs(_, body.q)
+
+
 @app.get("/api/search")
-def find_songs(_: Token, q: Annotated[str, Query(min_length=1, max_length=500)]):
+def find_songs(_: Token, q: Annotated[str, Query(min_length=1, max_length=40_000)]):
     try:
         return search.find(q.strip())
     except search.SearchError as e:
-        log.warning("Search for %r failed", q, exc_info=e.__cause__)
+        log.warning("Search for %r failed", q[:200], exc_info=e.__cause__)
         raise HTTPException(502, str(e)) from e
 
 
@@ -339,7 +356,7 @@ def playlist_songs(playlist_id: int, _: Token):
         rows = db.execute(
             f"SELECT {SONG_FIELDS} "
             "FROM playlist_songs ps JOIN songs s ON s.id = ps.song_id "
-            "WHERE ps.playlist_id = ? ORDER BY ps.added_at ASC, ps.position ASC, s.id ASC",
+            "WHERE ps.playlist_id = ? ORDER BY ps.position ASC, s.id ASC",
             (playlist_id,),
         )
         return [dict(r) for r in rows]
@@ -359,6 +376,22 @@ def _append_song(db, playlist_id: int, song_id: int) -> None:
         "VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
         (playlist_id, song_id, pos),
     )
+
+
+class ReorderRequest(BaseModel):
+    song_ids: list[int]
+
+
+@app.put("/api/playlists/{playlist_id}/order", status_code=204)
+def reorder_playlist(playlist_id: int, body: ReorderRequest, _: Token):
+    with connect() as db:
+        if not db.execute("SELECT 1 FROM playlists WHERE id = ?", (playlist_id,)).fetchone():
+            raise HTTPException(404, "Playlist not found")
+        for pos, song_id in enumerate(body.song_ids):
+            db.execute(
+                "UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND song_id = ?",
+                (pos, playlist_id, song_id),
+            )
 
 
 @app.post("/api/playlists/{playlist_id}/songs", status_code=204)
