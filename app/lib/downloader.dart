@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'api.dart';
+import 'desktop.dart';
 
 enum DownloadStage { waiting, downloading, uploading, done, failed }
 
@@ -23,7 +24,7 @@ class Downloader extends ChangeNotifier {
     channel.setMethodCallHandler(_onProgress);
   }
 
-  /// Handled by YtDlp.kt, which downloads one song at a time.
+  /// Handled by YtDlp.kt on Android, which downloads one song at a time.
   static const channel = MethodChannel('spot/ytdlp');
 
   final Api _api;
@@ -43,13 +44,16 @@ class Downloader extends ChangeNotifier {
     if (!canAdd(song.id)) return;
     _set(song.id, const DownloadStatus(DownloadStage.waiting));
     try {
-      final mp3 = _files[song.id] ??= File(
-        (await channel.invokeMethod<String>('download', {'id': song.id}))!,
-      );
+      final mp3 = _files[song.id] ??= File(await _download(song.id));
       _set(song.id, const DownloadStatus(DownloadStage.uploading));
       final songId = await _api.upload(mp3, song);
       _files.remove(song.id);
-      await mp3.delete();
+      try {
+        await mp3.delete();
+      } on FileSystemException {
+        // Still held open, by a virus scanner for example. It's only a
+        // temporary file, and the song is safely on the server.
+      }
       if (playlistId != null) {
         try {
           await _api.addSongToPlaylist(playlistId, songId);
@@ -70,8 +74,11 @@ class Downloader extends ChangeNotifier {
       }
       _set(song.id, const DownloadStatus(DownloadStage.done));
       if (!_disposed) await onAdded();
-    } on PlatformException {
-      _fail(song.id, 'YouTube download failed. Tap to try again.');
+    } on PlatformException catch (e) {
+      final reason = e.code == 'missing'
+          ? e.message!
+          : 'YouTube download failed';
+      _fail(song.id, '$reason. Tap to try again.');
     } on ApiException catch (e) {
       _fail(song.id, 'Upload failed: ${e.message}. Tap to try again.');
     } on FileSystemException {
@@ -80,15 +87,21 @@ class Downloader extends ChangeNotifier {
     }
   }
 
+  Future<String> _download(String id) async => isWindows
+      ? DesktopYtDlp.download(id, (percent) => _progress(id, percent))
+      : (await channel.invokeMethod<String>('download', {'id': id}))!;
+
   Future<void> _onProgress(MethodCall call) async {
     if (call.method != 'progress') return;
     final args = call.arguments as Map;
-    final id = args['id'] as String;
+    _progress(args['id'] as String, (args['percent'] as num).toDouble());
+  }
+
+  void _progress(String id, double percent) {
     final stage = _statuses[id]?.stage;
     if (stage != DownloadStage.waiting && stage != DownloadStage.downloading) {
       return;
     }
-    final percent = (args['percent'] as num).toDouble();
     _set(
       id,
       DownloadStatus(

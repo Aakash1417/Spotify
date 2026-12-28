@@ -4,3 +4,5 @@ __pycache__/
 server/data/
 server/music/
 /spotify-playlist.html
+# Editor settings with paths from one computer
+.vscode/

@@ -9,14 +9,17 @@ import 'package:path_provider/path_provider.dart';
 
 import 'api.dart';
 import 'audio_handler.dart';
+import 'desktop.dart';
 import 'library_page.dart';
 import 'login_page.dart';
+import 'windows_audio.dart';
 
 /// Filled in on the login screen. It can be changed there.
 const defaultServer = 'https://40-233-103-217.sslip.io';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (isWindows) initWindowsAudio();
   final handler = await AudioService.init(
     builder: SpotAudioHandler.new,
     config: const AudioServiceConfig(

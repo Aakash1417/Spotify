@@ -1,4 +1,6 @@
 import logging
+import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -10,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from . import auth, library, search
-from .db import connect, data_dir, init_db, music_dir
+from .db import connect, data_dir, init_db, music_dir, next_id
 
 log = logging.getLogger("spot")
 
@@ -75,11 +77,36 @@ def health():
     return {"status": "ok"}
 
 
+LOGIN_TRIES = 10
+LOGIN_WINDOW = 15 * 60  # seconds
+# When each address last got a password wrong. Forgotten on restart.
+_failed_logins: dict[str, list[float]] = {}
+_failed_logins_lock = threading.Lock()
+
+
+def _count_login(address: str) -> None:
+    """Count an attempt before checking it, so parallel guesses can't slip past."""
+    now = time.monotonic()
+    with _failed_logins_lock:
+        for key, times in list(_failed_logins.items()):
+            if now - times[-1] >= LOGIN_WINDOW:
+                del _failed_logins[key]
+        recent = [t for t in _failed_logins.get(address, []) if now - t < LOGIN_WINDOW]
+        if len(recent) >= LOGIN_TRIES:
+            raise HTTPException(429, "Too many wrong passwords. Try again in 15 minutes.")
+        _failed_logins[address] = [*recent, now]
+
+
 @app.post("/api/login")
-def login(body: LoginRequest):
+def login(body: LoginRequest, request: Request):
+    # Behind Caddy, uvicorn fills this in from X-Forwarded-For.
+    address = request.client.host if request.client else ""
+    _count_login(address)
     token = auth.login(body.username.strip(), body.password)
     if token is None:
         raise HTTPException(401, "Wrong username or password")
+    with _failed_logins_lock:
+        _failed_logins.pop(address, None)
     return {"token": token}
 
 
@@ -272,7 +299,9 @@ def create_playlist(body: PlaylistRequest, _: Token):
     if not name:
         raise HTTPException(400, "Enter a playlist name")
     with connect() as db:
-        cur = db.execute("INSERT INTO playlists (name) VALUES (?)", (name,))
+        cur = db.execute(
+            f"INSERT INTO playlists (id, name) VALUES ({next_id('playlists')}, ?)", (name,)
+        )
         return {"id": cur.lastrowid, "name": name, "cover_version": 0, "song_count": 0}
 
 
@@ -387,11 +416,22 @@ def reorder_playlist(playlist_id: int, body: ReorderRequest, _: Token):
     with connect() as db:
         if not db.execute("SELECT 1 FROM playlists WHERE id = ?", (playlist_id,)).fetchone():
             raise HTTPException(404, "Playlist not found")
-        for pos, song_id in enumerate(body.song_ids):
-            db.execute(
-                "UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND song_id = ?",
-                (pos, playlist_id, song_id),
+        current = [
+            r["song_id"]
+            for r in db.execute(
+                "SELECT song_id FROM playlist_songs WHERE playlist_id = ? "
+                "ORDER BY position, song_id",
+                (playlist_id,),
             )
+        ]
+        # A device that hasn't refreshed may not list songs added elsewhere.
+        # Those keep their order, after the ones it does list.
+        listed = [s for s in dict.fromkeys(body.song_ids) if s in current]
+        order = listed + [s for s in current if s not in listed]
+        db.executemany(
+            "UPDATE playlist_songs SET position = ? WHERE playlist_id = ? AND song_id = ?",
+            [(pos, playlist_id, song_id) for pos, song_id in enumerate(order)],
+        )
 
 
 @app.post("/api/playlists/{playlist_id}/songs", status_code=204)

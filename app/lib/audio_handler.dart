@@ -1,6 +1,8 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'desktop.dart';
+
 /// Connects the [AudioPlayer] to Android's lock-screen / notification media banner.
 class SpotAudioHandler extends BaseAudioHandler {
   SpotAudioHandler() {
@@ -14,8 +16,9 @@ class SpotAudioHandler extends BaseAudioHandler {
     });
   }
 
-  // Sends the login header straight from the native player to the server.
-  final player = AudioPlayer(useProxyForRequestHeaders: false);
+  // On Android the login header goes straight from the native player to the
+  // server. libmpv drops it on trimmed songs, so Windows uses a local proxy.
+  final player = AudioPlayer(useProxyForRequestHeaders: isWindows);
 
   static const _toggleShuffle = 'toggle_shuffle';
 

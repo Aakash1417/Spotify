@@ -44,7 +44,26 @@ CREATE TABLE IF NOT EXISTS playlist_songs (
     added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (playlist_id, song_id)
 );
+-- The highest ID deleted so far. Devices that haven't refreshed still know
+-- deleted songs and playlists by ID, so an ID is never given out twice.
+CREATE TABLE IF NOT EXISTS retired_ids (kind TEXT PRIMARY KEY, last INTEGER NOT NULL);
+CREATE TRIGGER IF NOT EXISTS retire_song_id AFTER DELETE ON songs BEGIN
+    INSERT INTO retired_ids VALUES ('songs', OLD.id)
+    ON CONFLICT(kind) DO UPDATE SET last = MAX(last, excluded.last);
+END;
+CREATE TRIGGER IF NOT EXISTS retire_playlist_id AFTER DELETE ON playlists BEGIN
+    INSERT INTO retired_ids VALUES ('playlists', OLD.id)
+    ON CONFLICT(kind) DO UPDATE SET last = MAX(last, excluded.last);
+END;
 """
+
+
+def next_id(table: str) -> str:
+    """SQL for an ID that no row of [table] has ever had."""
+    return (
+        f"(SELECT 1 + MAX(COALESCE((SELECT MAX(id) FROM {table}), 0), "
+        f"COALESCE((SELECT last FROM retired_ids WHERE kind = '{table}'), 0)))"
+    )
 
 
 # Columns added after the first release, for databases that already exist.

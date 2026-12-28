@@ -1,6 +1,6 @@
 # Spot
 
-A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutter, Android for now).
+A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutter, for Android and Windows).
 
 ## Features
 
@@ -12,7 +12,7 @@ A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutt
 - **Sync:** **Sync** on the Settings tab keeps everything, or chosen playlists, on this device for offline playback. It fetches only what is new or changed, and removes what was deleted from the server or is no longer chosen. Songs that aren't synced are streamed.
 - **Playback:** streaming with seeking, a mini-player at the bottom, a Now Playing screen with shuffle, and background playback with notification controls.
 - **Cover art:** embedded in each MP3 and shown in lists, the player, and search results. A playlist shows the covers of its first four songs that have one, or your own image.
-- **Opening the app:** the song list, playlists and all covers are saved on the device, so they show at once. The app looks for changes made elsewhere at most once an hour, or when you pull down on a list.
+- **Opening the app:** the song list, playlists and all covers are saved on the device, so they show at once. Changes made on another device show when you open or return to the app, pull down on a list, tap the **Home** tab, or (on Windows) click **Refresh**.
 - **Settings tab:** the server address, **Sync**, and a **Log out** button.
 
 ## Put the server on Oracle Cloud
@@ -36,7 +36,7 @@ A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutt
    ssh -t ubuntu@SERVER_IP sudo spot-manage set-user NAME
    ```
 
-Run step 2 again to update. Logs: `sudo journalctl -u spot -u spot-caddy`.
+Run step 2 again to update. `rsync` isn't included with Windows; there, run it from WSL. Logs: `sudo journalctl -u spot -u spot-caddy`.
 
 ## Add songs
 
@@ -79,6 +79,43 @@ flutter build apk --release --split-per-abi
 ```
 
 The default server address is `defaultServer` in `lib/main.dart`. Release builds only accept `https` servers. Debug builds also accept `http`, for testing.
+
+## Install on Windows
+
+Run these in PowerShell, once per PC.
+
+1. Install Git, the C++ build tools, and the programs used for downloads. Accept the
+   administrator prompts.
+
+   ```powershell
+   winget install Git.Git
+   winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.ATL --includeRecommended"
+   winget install yt-dlp.yt-dlp   # also installs ffmpeg and deno
+   ```
+
+   If Visual Studio or its Build Tools are already installed, open the **Visual Studio
+   Installer** instead and add **Desktop development with C++** and **C++ ATL**.
+
+2. Turn on **Developer Mode** (`start ms-settings:developers`).
+3. Close PowerShell, open it again, and install Flutter (3.50 or newer):
+
+   ```powershell
+   git clone -b stable https://github.com/flutter/flutter.git C:\Development\flutter-stable
+   ```
+
+4. In this project's folder, build Spot and put a shortcut on the desktop:
+
+   ```powershell
+   cd app
+   powershell -ExecutionPolicy Bypass -File build_windows.ps1 -Shortcut
+   ```
+
+The app is `app\build\windows\x64\runner\Release\spot.exe`; keep the whole `Release` folder
+together. To update, pull the latest code, close Spot and repeat step 4.
+
+The script links the plugins with junctions, because Windows can refuse Flutter's symlinks. Run it
+with `-LinksOnly` before `flutter run`. To run the app's tests: `flutter test`, and on real
+audio `flutter test integration_test -d windows`.
 
 ## Run the server locally
 

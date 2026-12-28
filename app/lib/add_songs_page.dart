@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'desktop.dart';
 import 'downloader.dart';
 import 'player_widgets.dart';
 import 'playlist_page.dart';
@@ -38,10 +39,13 @@ class _AddSongsViewState extends State<AddSongsView> {
   }
 
   Future<void> _openOnYouTube(FoundSong song) async {
+    final url = 'https://www.youtube.com/watch?v=${song.id}';
     try {
-      await Downloader.channel.invokeMethod<void>('openUrl', {
-        'url': 'https://www.youtube.com/watch?v=${song.id}',
-      });
+      if (isWindows) {
+        await openInBrowser(url);
+      } else {
+        await Downloader.channel.invokeMethod<void>('openUrl', {'url': url});
+      }
     } on PlatformException {
       if (!mounted) return;
       ScaffoldMessenger.of(context)

@@ -16,7 +16,7 @@ from mutagen.id3 import APIC, ID3, ID3NoHeaderError
 from mutagen.mp3 import MP3, EasyMP3
 from mutagen.mp4 import MP4, MP4Cover
 
-from .db import connect, music_dir
+from .db import connect, music_dir, next_id
 
 log = logging.getLogger("spot")
 
@@ -357,8 +357,8 @@ def scan() -> dict:
             song["version"] = new_version()
         with connect() as db:
             db.executemany(
-                "INSERT INTO songs (path, title, artist, album, duration, mtime, size, version, audio_version, added_at) "
-                "VALUES (:path, :title, :artist, :album, :duration, :mtime, :size, :version, :version, CURRENT_TIMESTAMP) "
+                "INSERT INTO songs (id, path, title, artist, album, duration, mtime, size, version, audio_version, added_at) "
+                f"VALUES ({next_id('songs')}, :path, :title, :artist, :album, :duration, :mtime, :size, :version, :version, CURRENT_TIMESTAMP) "
                 "ON CONFLICT(path) DO UPDATE SET title = excluded.title, "
                 "artist = excluded.artist, album = excluded.album, "
                 "duration = excluded.duration, mtime = excluded.mtime, size = excluded.size, "

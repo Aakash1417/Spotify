@@ -201,6 +201,37 @@ void main() {
     expect(find.text('Second'), findsOneWidget);
   });
 
+  testWidgets('coming back to the app shows changes made elsewhere', (
+    tester,
+  ) async {
+    var library = _songsJson;
+    var online = true;
+    await tester.pumpWidget(
+      _library((request) async {
+        if (!online) return http.Response('', 503);
+        return http.Response.bytes(utf8.encode(library), 200);
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Mix'), findsOneWidget);
+
+    Future<void> comeBack() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    }
+
+    library = _songsJson.replaceFirst('"Mix"', '"Renamed elsewhere"');
+    await comeBack();
+    expect(find.text('Renamed elsewhere'), findsOneWidget);
+
+    // Offline, the saved list stays and nothing is reported.
+    online = false;
+    await comeBack();
+    expect(find.text('Renamed elsewhere'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('a song can be edited', (tester) async {
     Map<String, dynamic>? saved;
     await tester.pumpWidget(

@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'desktop.dart';
 import 'library_store.dart';
 import 'player_route.dart';
 
@@ -446,12 +447,40 @@ class PlayerPage extends StatelessWidget {
                       ),
                     ],
                   ),
+                  // Phones have volume buttons.
+                  if (isWindows) VolumeBar(player: player),
                 ],
               );
             },
           ),
         ),
       ),
+    );
+  }
+}
+
+class VolumeBar extends StatelessWidget {
+  const VolumeBar({super.key, required this.player});
+
+  final AudioPlayer player;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<double>(
+      stream: player.volumeStream,
+      builder: (context, snapshot) {
+        final volume = (snapshot.data ?? player.volume).clamp(0.0, 1.0);
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(volume == 0 ? Icons.volume_off : Icons.volume_up, size: 20),
+            SizedBox(
+              width: 220,
+              child: Slider(value: volume, onChanged: player.setVolume),
+            ),
+          ],
+        );
+      },
     );
   }
 }

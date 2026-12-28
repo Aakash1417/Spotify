@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from mutagen.mp3 import MP3
 
+from spot import app as server_app
 from spot import auth, search
 from spot.app import app
 
@@ -543,6 +544,44 @@ def test_delete_song(authed, music, tmp_path):
     assert all(s["id"] != song_id for s in lib["songs"])
     assert lib["playlists"][0]["song_ids"] == []
     assert not list((music / "downloads").glob("*"))
+
+
+def test_deleted_ids_are_not_reused(authed, tmp_path):
+    first, _, _ = upload_song(authed, tmp_path, source_id="ids_1")
+    assert authed.delete(f"/api/songs/{first}").status_code == 204
+    second, _, _ = upload_song(authed, tmp_path, source_id="ids_2")
+    assert second > first
+
+    old = authed.post("/api/playlists", json={"name": "A"}).json()["id"]
+    assert authed.delete(f"/api/playlists/{old}").status_code == 204
+    assert authed.post("/api/playlists", json={"name": "B"}).json()["id"] > old
+
+
+def test_stale_reorder_keeps_songs_added_elsewhere(authed, tmp_path):
+    a = authed.get("/api/songs").json()[0]["id"]
+    b, _, _ = upload_song(authed, tmp_path, source_id="order_b")
+    c, _, _ = upload_song(authed, tmp_path, source_id="order_c")
+    p = authed.post("/api/playlists", json={"name": "Mix"}).json()["id"]
+    for song in (a, b, c):
+        authed.post(f"/api/playlists/{p}/songs", json={"song_id": song})
+    # Sent by a device that doesn't know about c, and still lists a deleted song.
+    order = {"song_ids": [b, 999, a]}
+    assert authed.put(f"/api/playlists/{p}/order", json=order).status_code == 204
+    assert authed.get("/api/library").json()["playlists"][0]["song_ids"] == [b, a, c]
+
+
+def test_password_guessing_is_limited(client, monkeypatch):
+    monkeypatch.setattr(server_app, "_failed_logins", {})
+    right = {"username": "me", "password": "correct horse"}
+    wrong = right | {"password": "guess"}
+    for _ in range(server_app.LOGIN_TRIES - 1):
+        assert client.post("/api/login", json=wrong).status_code == 401
+    # Getting it right clears the count.
+    assert client.post("/api/login", json=right).status_code == 200
+    for _ in range(server_app.LOGIN_TRIES):
+        assert client.post("/api/login", json=wrong).status_code == 401
+    r = client.post("/api/login", json=right)
+    assert r.status_code == 429 and "Too many" in r.json()["detail"]
 
 
 def test_old_database_is_upgraded(music, tmp_path):

@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'desktop.dart';
 import 'library_store.dart';
 import 'player_widgets.dart';
 
@@ -73,8 +74,9 @@ class _EditSongPageState extends State<EditSongPage> {
         maxHeight: 1000,
         imageQuality: 88,
       );
-      final bytes = await picked?.readAsBytes();
-      if (bytes != null && mounted) setState(() => _cover = bytes);
+      if (picked == null) return;
+      final bytes = await prepareCover(await picked.readAsBytes());
+      if (mounted) setState(() => _cover = bytes);
     } on Exception {
       _snack('Could not open that picture');
     }

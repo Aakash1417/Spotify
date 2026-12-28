@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'add_songs_page.dart';
 import 'api.dart';
+import 'desktop.dart';
 import 'downloader.dart';
 import 'edit_song_page.dart';
 import 'library_store.dart';
@@ -49,6 +50,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   late final StreamSubscription<LoopMode> _loopSub;
   DateTime _lastSavedPos = DateTime.fromMillisecondsSinceEpoch(0);
   bool _restored = false;
+  bool _refreshing = false;
   int _tab = 0;
   String? _error;
 
@@ -77,16 +79,18 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     unawaited(_tryRestorePlayback());
     _store.addListener(_store.saveCovers);
     unawaited(_store.saveCovers());
-    if (_store.pendingDeletes.isNotEmpty) {
-      unawaited(_store.flushPendingDeletes());
+    // The saved copy shows at once, then picks up changes from other devices.
+    if (_store.library == null) {
+      _loadAll();
+    } else {
+      unawaited(_refreshQuietly());
     }
-    // Only the first launch waits on the server. After that, the saved copy is
-    // shown and the list changes only when pulled down.
-    if (_store.library == null) _loadAll();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Back in the app, or its window clicked on again.
+    if (state == AppLifecycleState.resumed) unawaited(_refreshQuietly());
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused) {
       _savePlayback();
@@ -185,6 +189,23 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     }
   }
 
+  /// A refresh nobody asked for, so being offline is not worth a message.
+  Future<void> _refreshQuietly() async {
+    if (_refreshing) return;
+    _refreshing = true;
+    try {
+      await _store.refresh();
+      unawaited(_tryRestorePlayback());
+      if (mounted) setState(() => _error = null);
+    } on ApiException catch (e) {
+      if (e.unauthorized && mounted) await widget.onLogout();
+    } on FileSystemException {
+      // The list is up to date on screen; it is saved again next time.
+    } finally {
+      _refreshing = false;
+    }
+  }
+
   AudioSource _source(Song song, String? from) {
     final coverFile = _store.cover(song);
     final hasLocalCover = coverFile != null && coverFile.lengthSync() > 0;
@@ -194,8 +215,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       artist: song.artist,
       album: song.album,
       duration: song.length,
+      // Windows can't log in to fetch art for its media controls.
       artUri: hasLocalCover
           ? Uri.file(coverFile.path)
+          : isWindows
+          ? null
           : widget.api.coverUri(song),
       artHeaders: hasLocalCover ? null : widget.api.headers,
       extras: from == null ? null : {'from': from},
@@ -294,6 +318,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           _ => 'Settings',
         }),
         actions: [
+          // There is nothing to pull down with a mouse.
+          if (_tab == 0 && isWindows)
+            IconButton(
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => _loadAll(scan: true),
+            ),
           if (_tab == 0)
             IconButton(
               tooltip: 'New playlist',
@@ -384,6 +415,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ),
         ),
         onLongPress: () => _showPlaylistOptions(playlist),
+        onSecondaryTap: () => _showPlaylistOptions(playlist),
         child: Row(
           children: [
             SizedBox.square(
@@ -605,7 +637,17 @@ class _AllSongsPageState extends State<AllSongsPage> {
   Widget _buildPage(List<Song> songs) {
     final filtered = songs.where((s) => s.matches(_search.text)).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('All songs')),
+      appBar: AppBar(
+        title: const Text('All songs'),
+        actions: [
+          if (isWindows)
+            IconButton(
+              tooltip: 'Refresh',
+              icon: const Icon(Icons.refresh),
+              onPressed: () => widget.onChanged(scan: true),
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Padding(

@@ -4,6 +4,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'desktop.dart';
 import 'edit_song_page.dart';
 import 'library_store.dart';
 import 'player_widgets.dart';
@@ -54,23 +55,28 @@ Future<void> pickAndUploadPlaylistCover(
   LibraryStore store,
   Playlist playlist,
 ) async {
-  final picked = await ImagePicker().pickImage(
-    source: ImageSource.gallery,
-    maxWidth: 1000,
-    maxHeight: 1000,
-    imageQuality: 88,
-  );
-  if (picked == null) return;
-  final bytes = await picked.readAsBytes();
+  String message;
   try {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1000,
+      maxHeight: 1000,
+      imageQuality: 88,
+    );
+    if (picked == null) return;
+    final bytes = await prepareCover(await picked.readAsBytes());
     await store.api.uploadPlaylistCover(playlist.id, bytes);
     await store.refresh();
+    return;
   } on ApiException catch (e) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(e.message)));
+    message = e.message;
+  } on Exception {
+    message = 'Could not open that picture';
   }
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Prompts for a playlist name and returns it, or null if cancelled.
@@ -124,7 +130,12 @@ Future<Playlist?> showPlaylistPicker(
     playlists = (await api.playlists())
         .where((p) => p.id != excludeId)
         .toList();
-  } on ApiException {
+  } on ApiException catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(e.message)));
+    }
     return null;
   }
   if (!context.mounted) return null;
@@ -155,8 +166,13 @@ Future<Playlist?> showPlaylistPicker(
                   if (sheetContext.mounted) {
                     Navigator.of(sheetContext).pop(created);
                   }
-                } on ApiException {
-                  // Ignored; sheet stays open.
+                } on ApiException catch (e) {
+                  if (!sheetContext.mounted) return;
+                  // Closed so the message isn't hidden behind the sheet.
+                  Navigator.of(sheetContext).pop();
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text(e.message)));
                 }
               },
             ),
@@ -388,6 +404,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
           Expanded(
             child: _reordering
                 ? ReorderableListView.builder(
+                    // Desktop adds its own handle on top of ours otherwise.
+                    buildDefaultDragHandles: !isWindows,
                     itemCount: _draft.length,
                     onReorderItem: (oldIndex, newIndex) {
                       setState(() {

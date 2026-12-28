@@ -41,9 +41,16 @@ dependencies:
   path_provider: ^2.1.7
   image_picker: ^1.2.4
   audio_service: ^0.18.19
+  just_audio_media_kit: ^2.1.0
+  media_kit_libs_windows_audio: ^1.0.9
+  image: ^4.15.1
+  audio_service_win: ^0.1.1
+  just_audio_platform_interface: ^4.6.0
 
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
