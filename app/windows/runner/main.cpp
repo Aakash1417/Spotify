@@ -13,11 +13,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Two copies would overwrite each other's saved library, so starting Spot
+  // Two copies would overwrite each other's saved library, so starting Vibify
   // again brings up the window that is already open.
   ::CreateMutexW(nullptr, TRUE, L"Local\\com.aakash.spot");
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Spot");
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Vibify");
     if (existing) {
       if (::IsIconic(existing)) {
         ::ShowWindow(existing, SW_RESTORE);
@@ -41,7 +41,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(L"Spot", origin, size)) {
+  if (!window.Create(L"Vibify", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

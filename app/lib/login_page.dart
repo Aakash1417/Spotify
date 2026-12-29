@@ -77,7 +77,7 @@ class _LoginPageState extends State<LoginPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Spot',
+                      'Vibify',
                       style: theme.textTheme.displaySmall,
                       textAlign: TextAlign.center,
                     ),

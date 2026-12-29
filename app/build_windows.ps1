@@ -1,6 +1,6 @@
-# Builds Spot for Windows:  powershell -ExecutionPolicy Bypass -File build_windows.ps1
+# Builds Vibify for Windows:  powershell -ExecutionPolicy Bypass -File build_windows.ps1
 #   -LinksOnly   only link the plugins, before `flutter run` or `flutter test integration_test`
-#   -Shortcut    also put a Spot shortcut on the desktop
+#   -Shortcut    also put a Vibify shortcut on the desktop
 #   -Flutter     the flutter command to use
 param([switch]$LinksOnly, [switch]$Shortcut, [string]$Flutter)
 
@@ -28,11 +28,11 @@ if ($LinksOnly) { return }
 
 & $Flutter build windows --release
 if ($LASTEXITCODE -eq 0) {
-    $exe = "$PSScriptRoot\build\windows\x64\runner\Release\spot.exe"
+    $exe = "$PSScriptRoot\build\windows\x64\runner\Release\vibify.exe"
     Write-Host "Built $exe"
     if ($Shortcut) {
         $desktop = [Environment]::GetFolderPath('Desktop')
-        $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Spot.lnk")
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$desktop\Vibify.lnk")
         $link.TargetPath = $exe
         $link.WorkingDirectory = Split-Path $exe
         # Windows caches the icon it took from the .exe, even after a rebuild

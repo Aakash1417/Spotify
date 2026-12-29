@@ -8,9 +8,64 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
+import 'package:just_audio/just_audio.dart';
 
 /// Follows [defaultTargetPlatform], so tests run as Android on any computer.
 bool get isWindows => defaultTargetPlatform == TargetPlatform.windows;
+
+/// Restores the volume from last time and saves every change. Phones keep
+/// their own volume, so only Windows needs this.
+Future<void> rememberVolume(AudioPlayer player, Directory dir) async {
+  final file = File('${dir.path}/volume');
+  try {
+    final saved = double.tryParse(file.readAsStringSync());
+    if (saved != null) await player.setVolume(saved.clamp(0.0, 1.0));
+  } on FileSystemException {
+    // Nothing saved yet.
+  }
+  player.volumeStream.listen((volume) {
+    try {
+      file.writeAsStringSync('$volume');
+    } on FileSystemException catch (error) {
+      debugPrint('Could not save the volume: $error');
+    }
+  });
+}
+
+/// The colour (as ARGB) covering the most pixels across the images, or null if
+/// none can be read. Similar shades count as one colour.
+Future<int?> mostCommonColor(List<String> paths) =>
+    compute(_mostCommonColor, paths);
+
+int? _mostCommonColor(List<String> paths) {
+  // For each group of shades: pixel count, then the red, green and blue totals.
+  final groups = <int, List<int>>{};
+  for (final path in paths) {
+    img.Image? image;
+    try {
+      image = img.decodeImage(File(path).readAsBytesSync());
+    } on Exception {
+      continue;
+    }
+    if (image == null) continue;
+    for (final pixel in img.copyResize(image, width: 64, height: 64)) {
+      final r = (pixel.rNormalized * 255).round();
+      final g = (pixel.gNormalized * 255).round();
+      final b = (pixel.bNormalized * 255).round();
+      final group = groups.putIfAbsent(
+        (r >> 5) << 6 | (g >> 5) << 3 | b >> 5,
+        () => [0, 0, 0, 0],
+      );
+      group[0]++;
+      group[1] += r;
+      group[2] += g;
+      group[3] += b;
+    }
+  }
+  if (groups.isEmpty) return null;
+  final [count, r, g, b] = groups.values.reduce((a, b) => b[0] > a[0] ? b : a);
+  return 0xFF000000 | (r ~/ count) << 16 | (g ~/ count) << 8 | b ~/ count;
+}
 
 /// Downloads songs with the yt-dlp and ffmpeg installed on this PC.
 class DesktopYtDlp {

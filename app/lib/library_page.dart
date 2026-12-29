@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'add_songs_page.dart';
 import 'api.dart';
 import 'desktop.dart';
+import 'desktop_home.dart';
 import 'downloader.dart';
 import 'edit_song_page.dart';
 import 'library_store.dart';
@@ -305,9 +306,22 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _store,
-      builder: (context, _) => _buildPage(),
+      builder: (context, _) => isWindows ? _buildDesktop() : _buildPage(),
     );
   }
+
+  Widget _buildDesktop() => DesktopHome(
+    store: _store,
+    player: _player,
+    downloader: _downloader,
+    error: _error,
+    onPlay: _play,
+    onRefresh: _loadAll,
+    onCreatePlaylist: _createPlaylist,
+    onRenamePlaylist: _renamePlaylist,
+    onDeletePlaylist: _deletePlaylist,
+    onLogout: widget.onLogout,
+  );
 
   Widget _buildPage() {
     return Scaffold(
@@ -318,13 +332,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           _ => 'Settings',
         }),
         actions: [
-          // There is nothing to pull down with a mouse.
-          if (_tab == 0 && isWindows)
-            IconButton(
-              tooltip: 'Refresh',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => _loadAll(scan: true),
-            ),
           if (_tab == 0)
             IconButton(
               tooltip: 'New playlist',
@@ -415,7 +422,6 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           ),
         ),
         onLongPress: () => _showPlaylistOptions(playlist),
-        onSecondaryTap: () => _showPlaylistOptions(playlist),
         child: Row(
           children: [
             SizedBox.square(
@@ -637,17 +643,7 @@ class _AllSongsPageState extends State<AllSongsPage> {
   Widget _buildPage(List<Song> songs) {
     final filtered = songs.where((s) => s.matches(_search.text)).toList();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('All songs'),
-        actions: [
-          if (isWindows)
-            IconButton(
-              tooltip: 'Refresh',
-              icon: const Icon(Icons.refresh),
-              onPressed: () => widget.onChanged(scan: true),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: const Text('All songs')),
       body: Column(
         children: [
           Padding(

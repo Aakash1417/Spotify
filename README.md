@@ -1,4 +1,4 @@
-# Spot
+# Vibify
 
 A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutter, for Android and Windows).
 
@@ -103,15 +103,15 @@ Run these in PowerShell, once per PC.
    git clone -b stable https://github.com/flutter/flutter.git C:\Development\flutter-stable
    ```
 
-4. In this project's folder, build Spot and put a shortcut on the desktop:
+4. In this project's folder, build Vibify and put a shortcut on the desktop:
 
    ```powershell
    cd app
    powershell -ExecutionPolicy Bypass -File build_windows.ps1 -Shortcut
    ```
 
-The app is `app\build\windows\x64\runner\Release\spot.exe`; keep the whole `Release` folder
-together. To update, pull the latest code, close Spot and repeat step 4.
+The app is `app\build\windows\x64\runner\Release\vibify.exe`; keep the whole `Release` folder
+together. To update, pull the latest code, close Vibify and repeat step 4.
 
 The script links the plugins with junctions, because Windows can refuse Flutter's symlinks. Run it
 with `-LinksOnly` before `flutter run`. To run the app's tests: `flutter test`, and on real

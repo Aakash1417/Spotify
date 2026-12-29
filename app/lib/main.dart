@@ -12,6 +12,7 @@ import 'audio_handler.dart';
 import 'desktop.dart';
 import 'library_page.dart';
 import 'login_page.dart';
+import 'window_chrome.dart';
 import 'windows_audio.dart';
 
 /// Filled in on the login screen. It can be changed there.
@@ -19,7 +20,10 @@ const defaultServer = 'https://40-233-103-217.sslip.io';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  if (isWindows) initWindowsAudio();
+  if (isWindows) {
+    initWindowsAudio();
+    await initWindowChrome();
+  }
   final handler = await AudioService.init(
     builder: SpotAudioHandler.new,
     config: const AudioServiceConfig(
@@ -29,12 +33,9 @@ Future<void> main() async {
       androidNotificationIcon: 'drawable/ic_stat_spot',
     ),
   );
-  runApp(
-    SpotApp(
-      dataDir: await getApplicationSupportDirectory(),
-      player: handler.player,
-    ),
-  );
+  final dataDir = await getApplicationSupportDirectory();
+  if (isWindows) await rememberVolume(handler.player, dataDir);
+  runApp(SpotApp(dataDir: dataDir, player: handler.player));
 }
 
 class SpotApp extends StatefulWidget {
@@ -103,9 +104,10 @@ class _SpotAppState extends State<SpotApp> {
   Widget build(BuildContext context) {
     final api = _api;
     return MaterialApp(
-      title: 'Spot',
+      title: 'Vibify',
       navigatorKey: _navigator,
       debugShowCheckedModeBanner: false,
+      builder: windowFrame,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF1ED760),
@@ -113,9 +115,13 @@ class _SpotAppState extends State<SpotApp> {
         ).copyWith(primary: const Color(0xFF1ED760), onPrimary: Colors.black),
       ),
       home: _loading
-          ? const Scaffold(body: Center(child: CircularProgressIndicator()))
+          ? draggablePage(
+              const Scaffold(body: Center(child: CircularProgressIndicator())),
+            )
           : api == null
-          ? LoginPage(initialServer: _lastServer, onLogin: _loggedIn)
+          ? draggablePage(
+              LoginPage(initialServer: _lastServer, onLogin: _loggedIn),
+            )
           : LibraryPage(
               api: api,
               dataDir: widget.dataDir,

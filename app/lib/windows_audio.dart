@@ -7,7 +7,7 @@ import 'package:just_audio_platform_interface/just_audio_platform_interface.dart
 
 /// Plays audio on Windows with libmpv.
 void initWindowsAudio() {
-  JustAudioMediaKit.title = 'Spot';
+  JustAudioMediaKit.title = 'Vibify';
   JustAudioMediaKit.ensureInitialized(linux: false);
   JustAudioPlatform.instance = _ShufflingPlatform(JustAudioPlatform.instance);
 }

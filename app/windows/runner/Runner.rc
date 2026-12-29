@@ -90,11 +90,11 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.aakash" "\0"
-            VALUE "FileDescription", "spot" "\0"
+            VALUE "FileDescription", "Vibify" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "spot" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.aakash. All rights reserved." "\0"
-            VALUE "OriginalFilename", "spot.exe" "\0"
+            VALUE "OriginalFilename", "vibify.exe" "\0"
             VALUE "ProductName", "spot" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

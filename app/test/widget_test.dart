@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -230,6 +230,42 @@ void main() {
     await comeBack();
     expect(find.text('Renamed elsewhere'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('Windows shows the library, songs and player together', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final size in const [Size(940, 600), Size(1600, 900)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(
+        _library(
+          (_) async => http.Response.bytes(utf8.encode(_songsJson), 200),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Your Library'), findsOneWidget);
+      expect(find.text('Déjà Vu'), findsOneWidget);
+      expect(find.byTooltip('Next'), findsOneWidget);
+
+      await tester.tap(find.text('Mix'));
+      await tester.pumpAndSettle();
+      expect(find.text('Playlist'), findsOneWidget);
+      expect(find.text('Second'), findsOneWidget);
+      expect(find.text('Déjà Vu'), findsNothing);
+
+      await tester.tap(find.text('Search & add songs'));
+      await tester.pumpAndSettle();
+      expect(find.text('Song name or link'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Log out'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+    debugDefaultTargetPlatformOverride = null;
   });
 
   testWidgets('a song can be edited', (tester) async {

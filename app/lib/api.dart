@@ -124,6 +124,7 @@ class Song {
     this.audioVersion = 1,
     this.trimStart = Duration.zero,
     this.trimEnd,
+    this.addedAt,
   });
 
   static Duration _seconds(num s) => Duration(milliseconds: (s * 1000).round());
@@ -140,6 +141,11 @@ class Song {
     trimStart: _seconds(json['trim_start'] as num),
     trimEnd: switch (json['trim_end']) {
       final num end => _seconds(end),
+      _ => null,
+    },
+    // The server stores UTC without saying so.
+    addedAt: switch (json['added_at']) {
+      final String time => DateTime.tryParse('${time}Z')?.toLocal(),
       _ => null,
     },
   );
@@ -164,6 +170,9 @@ class Song {
 
   /// Null to play to the end.
   final Duration? trimEnd;
+
+  /// When the song was added to the library.
+  final DateTime? addedAt;
 
   bool get isTrimmed => trimStart > Duration.zero || trimEnd != null;
   Duration get length => (trimEnd ?? duration) - trimStart;
@@ -524,7 +533,7 @@ class Api {
     try {
       return jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      throw const ApiException('That address is not a Spot server');
+      throw const ApiException('That address is not a Vibify server');
     }
   }
 
