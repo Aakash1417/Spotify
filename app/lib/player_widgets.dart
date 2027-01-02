@@ -356,9 +356,9 @@ class PlayerPage extends StatelessWidget {
               return Column(
                 children: [
                   _PlayingFrom(name: item?.extras?['from'] as String?),
-                  const Spacer(),
+                  const Spacer(flex: 9),
                   Flexible(
-                    flex: 8,
+                    flex: 128,
                     child: item == null
                         ? const SizedBox.shrink()
                         : AspectRatio(
@@ -370,13 +370,23 @@ class PlayerPage extends StatelessWidget {
                             ),
                           ),
                   ),
-                  const Spacer(),
-                  Text(
-                    item?.title ?? '',
-                    style: theme.textTheme.headlineSmall,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                  const Spacer(flex: 9),
+                  SizedBox(
+                    height:
+                        MediaQuery.textScalerOf(
+                          context,
+                        ).scale(theme.textTheme.headlineSmall?.fontSize ?? 24) *
+                        (theme.textTheme.headlineSmall?.height ?? 1.33) *
+                        2,
+                    child: Center(
+                      child: Text(
+                        item?.title ?? '',
+                        style: theme.textTheme.headlineSmall,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -449,6 +459,7 @@ class PlayerPage extends StatelessWidget {
                   ),
                   // Phones have volume buttons.
                   if (isWindows) VolumeBar(player: player),
+                  const Spacer(flex: 14),
                 ],
               );
             },
