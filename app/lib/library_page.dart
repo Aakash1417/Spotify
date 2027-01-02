@@ -265,8 +265,11 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
       final loaded = _player.setAudioSources([
         for (final song in songs) _source(song, from),
       ], initialIndex: index);
-      unawaited(_player.play());
+      // On Windows, playing before the new song has loaded resumes a paused one
+      // for a moment.
+      if (!isWindows) unawaited(_player.play());
       await loaded;
+      if (isWindows) unawaited(_player.play());
     } on PlayerInterruptedException {
       // Another song was tapped before this one loaded.
     } on PlayerException {
