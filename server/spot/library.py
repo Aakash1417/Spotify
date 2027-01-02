@@ -8,12 +8,10 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-import lameenc
-import miniaudio
 import mutagen
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, ID3, ID3NoHeaderError
-from mutagen.mp3 import MP3, EasyMP3
+from mutagen.mp3 import EasyMP3
 from mutagen.mp4 import MP4, MP4Cover
 
 from .db import connect, music_dir, next_id
@@ -182,49 +180,13 @@ def delete_song(song_id: int) -> None:
     path.unlink(missing_ok=True)
 
 
-def _cut_mp3(path: Path, start: float, end: float | None) -> None:
-    """Keep only the seconds from [start] to [end] of an MP3, re-encoded at its bitrate.
-
-    The tags are copied over, so the title and cover survive the cut.
-    """
-    try:
-        tags = ID3(path)
-    except ID3NoHeaderError:
-        tags = None
-    try:
-        bitrate = MP3(path).info.bitrate
-        sound = miniaudio.mp3_read_file_s16(str(path))
-    except (mutagen.MutagenError, miniaudio.DecodeError) as e:
-        raise ValueError("That song could not be read, so it can't be cut") from e
-    channels, rate = sound.nchannels, sound.sample_rate
-    frames = len(sound.samples) // channels
-    first = min(frames, round(start * rate))
-    last = frames if end is None else min(frames, round(end * rate))
-    if last - first < rate:
-        raise ValueError("The trimmed song must be at least 1 second long")
-
-    encoder = lameenc.Encoder()
-    encoder.set_bit_rate(min(320, max(64, round(bitrate / 1000))))
-    encoder.set_in_sample_rate(rate)
-    encoder.set_channels(channels)
-    encoder.set_quality(2)
-    pcm = sound.samples[first * channels : last * channels]
-    data = encoder.encode(pcm.tobytes()) + encoder.flush()
-
-    out = path.with_name(f".{uuid.uuid4().hex}.mp3")
-    try:
-        out.write_bytes(data)
-        if tags is not None:
-            tags.save(out, v2_version=3)
-        out.replace(path)
-    finally:
-        out.unlink(missing_ok=True)
-
-
 def edit_song(
     song_id: int, title: str, artist: str, album: str, trim_start: float, trim_end: float | None
 ) -> None:
-    """Save the details of a song. A trim is cut into the file, which can't be undone."""
+    """Save the details of a song, and where players start and stop it.
+
+    The trim is only stored in the database. The audio in the file is never cut.
+    """
     with _scan_lock, connect() as db:
         row, path = _find(db, song_id)
         duration = row["duration"]
@@ -232,41 +194,19 @@ def edit_song(
         # Half a second of slack, because players measure the length differently.
         if end > duration + 0.5 or end - trim_start < 1:
             raise ValueError("The trimmed song must be at least 1 second long")
-        cut = trim_start > 0 or (trim_end is not None and trim_end < duration)
-        if cut and path.suffix.lower() != ".mp3":
-            raise ValueError("Trimming can only be saved in MP3 files")
+        if trim_end is not None and trim_end >= duration:
+            trim_end = None
         artist = artist or "Unknown artist"
         tags = {"title": title, "artist": artist, "album": album}
         changed = {name: value for name, value in tags.items() if value != row[name]}
-
-        if changed or cut:
-
-            def apply(copy: Path) -> None:
-                if changed:
-                    _write_tags(copy, changed)
-                if cut:
-                    _cut_mp3(copy, trim_start, trim_end)
-
-            _rewrite(path, apply)
-        stat = path.stat()
-        length = MP3(path).info.length if cut and path.suffix.lower() == ".mp3" else duration
-        # The trim is now part of the file, so there is nothing left to trim.
+        if changed:
+            _rewrite(path, lambda copy: _write_tags(copy, changed))
         db.execute(
-            "UPDATE songs SET title = ?, artist = ?, album = ?, duration = ?, mtime = ?, "
-            "size = ?, version = ?, audio_version = audio_version + ?, "
-            "trim_start = 0, trim_end = NULL WHERE id = ?",
-            (
-                title,
-                artist,
-                album,
-                length,
-                stat.st_mtime,
-                stat.st_size,
-                new_version(),
-                1 if cut else 0,
-                song_id,
-            ),
+            "UPDATE songs SET title = ?, artist = ?, album = ?, trim_start = ?, trim_end = ? "
+            "WHERE id = ?",
+            (title, artist, album, trim_start, trim_end, song_id),
         )
+        _saved(db, song_id, path)
 
 
 def add_mp3(part: Path, title: str, artist: str, album: str, source_id: str) -> int:

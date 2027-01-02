@@ -88,6 +88,14 @@ class SpotAudioHandler extends BaseAudioHandler {
   }
 
   @override
+  Future<void> onTaskRemoved() async {
+    // Pause first so LibraryPage saves the exact playback position, then stop
+    // playback and dismiss the notification.
+    await player.pause();
+    await stop();
+  }
+
+  @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == _toggleShuffle) {
       final enable = !player.shuffleModeEnabled;

@@ -175,7 +175,7 @@ class _EditSongPageState extends State<EditSongPage> {
     const SizedBox(height: 24),
     Text('Trim', style: Theme.of(context).textTheme.titleMedium),
     const Text(
-      'Saving cuts the song to the part between these. This can\'t be undone.',
+      'Only the part between these plays. You can change it back at any time.',
     ),
     RangeSlider(
       max: _full.toDouble(),

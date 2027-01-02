@@ -8,7 +8,7 @@ A personal music streamer: `server/` (Python, FastAPI, SQLite) and `app/` (Flutt
 - **Home tab:** **All songs** (searchable full library) and your **playlists**. Create, rename or delete playlists from here.
 - **Search tab:** find songs by name, or paste a YouTube link or a Spotify song, album or playlist link. Pick a target playlist, and downloads go straight into it.
 - **Playlist management:** on any song, use the `⋮` menu to add it to a playlist. Inside a playlist, you can move a song to another playlist, add it to another, or remove it.
-- **Editing:** **Edit** in the `⋮` menu changes the title, artist, album and cover, and trims the start or end. Details are saved in the song file on the server. Saving a trim cuts the MP3 on the server, re-encoded at its original bitrate. This can't be undone. Only MP3 files can be trimmed.
+- **Editing:** **Edit** in the `⋮` menu changes the title, artist, album and cover, and trims the start or end. Details are saved in the song file on the server. A trim only sets where the song starts and stops playing. The file is never cut, so it can be changed back at any time.
 - **Sync:** **Sync** on the Settings tab keeps everything, or chosen playlists, on this device for offline playback. It fetches only what is new or changed, and removes what was deleted from the server or is no longer chosen. Songs that aren't synced are streamed.
 - **Playback:** streaming with seeking, a mini-player at the bottom, a Now Playing screen with shuffle, and background playback with notification controls.
 - **Cover art:** embedded in each MP3 and shown in lists, the player, and search results. A playlist shows the covers of its first four songs that have one, or your own image.

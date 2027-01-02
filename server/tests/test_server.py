@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from mutagen.mp3 import MP3
+from mutagen.id3 import ID3
 
 from spot import app as server_app
 from spot import auth, search
@@ -401,6 +401,11 @@ def get_song(authed, song_id):
     return next(s for s in authed.get("/api/library").json()["songs"] if s["id"] == song_id)
 
 
+def audio_bytes(path):
+    """The sound in an MP3, without its tags."""
+    return path.read_bytes()[ID3(path).size :]
+
+
 def test_edit_song(authed, music, tmp_path):
     song_id, params, mp3 = upload_song(authed, tmp_path)
     url = f"/api/songs/{song_id}"
@@ -410,27 +415,33 @@ def test_edit_song(authed, music, tmp_path):
     covered = get_song(authed, song_id)
     assert covered["version"] > before["version"]
 
+    [path] = (music / "downloads").iterdir()
+    audio = audio_bytes(path)
     edit = {"title": " Déjà ", "artist": "", "album": "", "trim_start": 1.5, "trim_end": 4}
     assert authed.patch(url, json=edit).status_code == 204
     # A scan must keep the edit, and must not mistake it for new audio.
     assert authed.post("/api/scan").json()["updated"] == 0
     song = get_song(authed, song_id)
     assert (song["title"], song["artist"], song["album"]) == ("Déjà", "Unknown artist", "")
-    assert song["duration"] == pytest.approx(2.5, abs=0.1)
-    assert (song["trim_start"], song["trim_end"]) == (0, None)
+    assert song["duration"] == before["duration"]
+    assert (song["trim_start"], song["trim_end"]) == (1.5, 4)
     assert song["version"] > covered["version"]
-    # The cut changed the audio, so devices must download it again.
-    assert song["audio_version"] > before["audio_version"]
+    # The audio is untouched, so devices must not download it again.
+    assert song["audio_version"] == before["audio_version"]
+    assert audio_bytes(path) == audio
     assert authed.get(f"{url}/cover").content == jpeg
 
-    # The details and the cut are in the file itself, and no temporary copies are left behind.
-    [path] = (music / "downloads").iterdir()
-    assert MP3(path).info.length == pytest.approx(2.5, abs=0.1)
+    # The trim can be undone.
+    assert authed.patch(url, json=edit | {"trim_start": 0, "trim_end": None}).status_code == 204
+    whole = get_song(authed, song_id)
+    assert (whole["trim_start"], whole["trim_end"]) == (0, None)
+
+    # The details are in the file itself, and no temporary copies are left behind.
+    assert list((music / "downloads").iterdir()) == [path]
     path.touch()
     assert authed.post("/api/scan").json()["updated"] == 1
     song = get_song(authed, song_id)
     assert (song["title"], song["album"]) == ("Déjà", "")
-    assert song["duration"] == pytest.approx(2.5, abs=0.1)
 
     # Replaced audio is a new audio version.
     authed.post("/api/songs", params=params, content=mp3.read_bytes())
@@ -449,11 +460,11 @@ def test_bad_edits_rejected(authed, tmp_path):
     assert get_song(authed, song_id)["title"] == "Old"
     assert authed.patch("/api/songs/9999", json=good).status_code == 404
 
-    # WAV files can't be cut or have their details changed.
+    # WAV files can be trimmed, but can't have their details changed.
     wav = next(s for s in authed.get("/api/songs").json() if s["title"] == "Some Song")
     same = {"title": wav["title"], "artist": wav["artist"], "album": "", "trim_end": None}
     url = f"/api/songs/{wav['id']}"
-    assert authed.patch(url, json=same | {"trim_start": 0.5}).status_code == 400
+    assert authed.patch(url, json=same | {"trim_start": 0.5}).status_code == 204
     assert authed.patch(url, json=same | {"title": "X", "trim_start": 0}).status_code == 400
     assert authed.patch(url, json=same | {"trim_start": 0}).status_code == 204
     del authed.headers["Authorization"]
@@ -607,13 +618,3 @@ def test_old_database_is_upgraded(music, tmp_path):
             ).json()["token"]
             [song] = c.get("/api/songs", headers={"Authorization": f"Bearer {token}"}).json()
             assert (song["id"], song["title"], song["version"]) == (7, "Kept", 1)
-
-
-def test_broken_mp3_cannot_be_cut(authed, music, tmp_path):
-    song_id, _, _ = upload_song(authed, tmp_path, source_id="broken_1")
-    path = next(p for p in (music / "downloads").iterdir() if p.name.endswith("[broken_1].mp3"))
-    path.write_bytes(b"not audio at all" * 50)
-    edit = {"title": "Old", "artist": "Band", "album": "LP", "trim_start": 1, "trim_end": None}
-    r = authed.patch(f"/api/songs/{song_id}", json=edit)
-    assert r.status_code == 400 and "can't be cut" in r.json()["detail"]
-    assert path.read_bytes() == b"not audio at all" * 50
