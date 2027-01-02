@@ -1,7 +1,9 @@
 import logging
+import math
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 import uuid
@@ -304,8 +306,119 @@ def scan() -> dict:
                 "duration = excluded.duration, mtime = excluded.mtime, size = excluded.size, "
                 "version = excluded.version, audio_version = excluded.audio_version, "
                 # A trim made for the old audio may not fit the new audio.
-                "trim_start = 0, trim_end = NULL",
+                "trim_start = 0, trim_end = NULL, loudness = NULL",
                 changed,
             )
             db.executemany("DELETE FROM songs WHERE path = ?", [(p,) for p in removed])
+        if changed:
+            wake_loudness_worker()
         return {"total": len(seen), "updated": len(changed), "removed": len(removed)}
+
+
+_LUFS = re.compile(r"I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")
+_loudness_stop = threading.Event()
+_loudness_wake = threading.Event()
+_loudness_thread: threading.Thread | None = None
+_loudness_lock = threading.Lock()
+
+
+def measure_loudness(path: Path) -> float | None:
+    """Measure integrated loudness (ITU-R BS.1770 / EBU R128) in LUFS using ffmpeg."""
+    try:
+        res = subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-nostats",
+                "-i",
+                str(path),
+                "-map",
+                "0:a",
+                "-af",
+                "ebur128=peak=none",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        log.warning("ffmpeg not found; skipping loudness measurement")
+        return None
+    idx = res.stderr.rfind("Summary:")
+    if idx < 0:
+        return None
+    m = _LUFS.search(res.stderr[idx:])
+    if not m:
+        return None
+    val = float(m.group(1))
+    return round(val, 2) if math.isfinite(val) else None
+
+
+def measure_missing_loudness(stop: threading.Event | None = None) -> int:
+    """Measure any songs that do not have a loudness value yet."""
+    measured = 0
+    with connect() as db:
+        rows = db.execute(
+            "SELECT id, path, mtime, size FROM songs WHERE loudness IS NULL ORDER BY id ASC"
+        ).fetchall()
+    for row in rows:
+        if stop is not None and stop.is_set():
+            break
+        path = music_dir() / row["path"]
+        if not path.is_file():
+            continue
+        lufs = measure_loudness(path)
+        if lufs is None:
+            continue
+        with _scan_lock, connect() as db:
+            cur = db.execute(
+                "UPDATE songs SET loudness = ? "
+                "WHERE id = ? AND mtime = ? AND size = ? AND loudness IS NULL",
+                (lufs, row["id"], row["mtime"], row["size"]),
+            )
+            if cur.rowcount:
+                measured += 1
+    return measured
+
+
+def _loudness_loop() -> None:
+    while not _loudness_stop.is_set():
+        _loudness_wake.clear()
+        try:
+            measure_missing_loudness(_loudness_stop)
+        except Exception:
+            log.exception("Loudness worker failed")
+        _loudness_wake.wait()
+
+
+def start_loudness_worker() -> None:
+    global _loudness_thread
+    with _loudness_lock:
+        if _loudness_thread is not None and _loudness_thread.is_alive():
+            _loudness_wake.set()
+            return
+        _loudness_stop.clear()
+        _loudness_wake.set()
+        _loudness_thread = threading.Thread(
+            target=_loudness_loop, name="spot-loudness", daemon=True
+        )
+        _loudness_thread.start()
+
+
+def wake_loudness_worker() -> None:
+    _loudness_wake.set()
+
+
+def stop_loudness_worker() -> None:
+    global _loudness_thread
+    with _loudness_lock:
+        _loudness_stop.set()
+        _loudness_wake.set()
+        t = _loudness_thread
+        _loudness_thread = None
+    if t is not None:
+        t.join(timeout=5)
+

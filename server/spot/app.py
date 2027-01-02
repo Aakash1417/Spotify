@@ -21,7 +21,11 @@ log = logging.getLogger("spot")
 async def lifespan(_: FastAPI):
     init_db()
     library.scan()
-    yield
+    library.start_loudness_worker()
+    try:
+        yield
+    finally:
+        library.stop_loudness_worker()
 
 
 app = FastAPI(title="Spot", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -42,7 +46,7 @@ Token = Annotated[str, Depends(require_token)]
 MAX_UPLOAD_BYTES = 300 * 1024 * 1024
 SONG_FIELDS = (
     "s.id, s.title, s.artist, s.album, s.duration, s.size, "
-    "s.version, s.audio_version, s.trim_start, s.trim_end, s.added_at"
+    "s.version, s.audio_version, s.trim_start, s.trim_end, s.loudness, s.added_at"
 )
 SONG_ORDER = "s.added_at ASC, s.id ASC"
 

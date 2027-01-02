@@ -618,3 +618,14 @@ def test_old_database_is_upgraded(music, tmp_path):
             ).json()["token"]
             [song] = c.get("/api/songs", headers={"Authorization": f"Bearer {token}"}).json()
             assert (song["id"], song["title"], song["version"]) == (7, "Kept", 1)
+
+
+def test_loudness_is_measured(authed, tmp_path):
+    from spot import library
+
+    song_id, _, _ = upload_song(authed, tmp_path, source_id="loud_1")
+    library.measure_missing_loudness()
+    song = get_song(authed, song_id)
+    assert isinstance(song["loudness"], float)
+    assert -60 < song["loudness"] < 0
+

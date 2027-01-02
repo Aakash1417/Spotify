@@ -13,22 +13,62 @@ import 'package:just_audio/just_audio.dart';
 /// Follows [defaultTargetPlatform], so tests run as Android on any computer.
 bool get isWindows => defaultTargetPlatform == TargetPlatform.windows;
 
+/// The volume chosen by the user on Windows (0..1), separate from per-song
+/// loudness levelling.
+final userVolume = ValueNotifier<double>(1.0);
+double _trackGain = 1.0;
+bool _applyingGain = false;
+
+/// Sets the user's volume and applies the current song's loudness gain.
+Future<void> setUserVolume(AudioPlayer player, double volume) {
+  final clamped = volume.clamp(0.0, 1.0);
+  userVolume.value = clamped;
+  return _applyVolume(player);
+}
+
+/// Sets the current song's loudness multiplier (0..1) without moving the
+/// user's volume slider.
+Future<void> setTrackGain(AudioPlayer player, double gain) {
+  final clamped = gain.clamp(0.0, 1.0);
+  if ((_trackGain - clamped).abs() < 0.001) return Future.value();
+  _trackGain = clamped;
+  return _applyVolume(player);
+}
+
+Future<void> _applyVolume(AudioPlayer player) async {
+  _applyingGain = true;
+  try {
+    await player.setVolume((userVolume.value * _trackGain).clamp(0.0, 1.0));
+  } finally {
+    _applyingGain = false;
+  }
+}
+
 /// Restores the volume from last time and saves every change. Phones keep
 /// their own volume, so only Windows needs this.
 Future<void> rememberVolume(AudioPlayer player, Directory dir) async {
   final file = File('${dir.path}/volume');
   try {
     final saved = double.tryParse(file.readAsStringSync());
-    if (saved != null) await player.setVolume(saved.clamp(0.0, 1.0));
+    if (saved != null) {
+      userVolume.value = saved.clamp(0.0, 1.0);
+      await _applyVolume(player);
+    }
   } on FileSystemException {
     // Nothing saved yet.
   }
-  player.volumeStream.listen((volume) {
+  void write(double volume) {
     try {
       file.writeAsStringSync('$volume');
     } on FileSystemException catch (error) {
       debugPrint('Could not save the volume: $error');
     }
+  }
+
+  userVolume.addListener(() => write(userVolume.value));
+  player.volumeStream.listen((volume) {
+    if (_applyingGain) return;
+    write(volume);
   });
 }
 

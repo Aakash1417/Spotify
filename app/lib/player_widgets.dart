@@ -477,17 +477,19 @@ class VolumeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<double>(
-      stream: player.volumeStream,
-      builder: (context, snapshot) {
-        final volume = (snapshot.data ?? player.volume).clamp(0.0, 1.0);
+    return ValueListenableBuilder<double>(
+      valueListenable: userVolume,
+      builder: (context, volume, _) {
         return Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(volume == 0 ? Icons.volume_off : Icons.volume_up, size: 20),
             SizedBox(
               width: 220,
-              child: Slider(value: volume, onChanged: player.setVolume),
+              child: Slider(
+                value: volume,
+                onChanged: (v) => setUserVolume(player, v),
+              ),
             ),
           ],
         );

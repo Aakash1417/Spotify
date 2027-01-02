@@ -62,7 +62,10 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     _errors = _player.errorStream.listen((_) {
       _showMessage('Could not play that song');
     });
-    _sequenceSub = _player.sequenceStateStream.listen((_) => _savePlayback());
+    _sequenceSub = _player.sequenceStateStream.listen((_) {
+      _savePlayback();
+      _applyTrackVolume();
+    });
     _stateSub = _player.playerStateStream.listen((s) {
       if (!s.playing) _savePlayback();
     });
@@ -79,6 +82,7 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     _loopSub = _player.loopModeStream.listen((_) => _savePlayback());
     unawaited(_tryRestorePlayback());
     _store.addListener(_store.saveCovers);
+    _store.addListener(_applyTrackVolume);
     unawaited(_store.saveCovers());
     // The saved copy shows at once, then picks up changes from other devices.
     if (_store.library == null) {
@@ -112,6 +116,14 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
     _downloader.dispose();
     _store.dispose();
     super.dispose();
+  }
+
+  void _applyTrackVolume() {
+    final item = _player.sequenceState.currentSource?.tag as MediaItem?;
+    final id = item == null ? null : int.tryParse(item.id);
+    final song = id == null ? null : _store.song(id);
+    final gain = _store.normalizeVolume ? (song?.loudnessGain ?? 1.0) : 1.0;
+    unawaited(setTrackGain(_player, gain));
   }
 
   void _savePlayback() {
@@ -562,6 +574,13 @@ class _LibraryPageState extends State<LibraryPage> with WidgetsBindingObserver {
           leading: const Icon(Icons.dns),
           title: const Text('Server'),
           subtitle: Text(widget.api.server),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.equalizer),
+          title: const Text('Even out volume'),
+          subtitle: const Text('Play songs at a similar volume'),
+          value: _store.normalizeVolume,
+          onChanged: _store.setNormalizeVolume,
         ),
         SyncTile(store: _store),
         const SizedBox(height: 16),

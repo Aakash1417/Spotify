@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -124,8 +125,11 @@ class Song {
     this.audioVersion = 1,
     this.trimStart = Duration.zero,
     this.trimEnd,
+    this.loudness,
     this.addedAt,
   });
+
+  static const targetLoudness = -14.0;
 
   static Duration _seconds(num s) => Duration(milliseconds: (s * 1000).round());
 
@@ -143,6 +147,7 @@ class Song {
       final num end => _seconds(end),
       _ => null,
     },
+    loudness: (json['loudness'] as num?)?.toDouble(),
     // The server stores UTC without saying so.
     addedAt: switch (json['added_at']) {
       final String time => DateTime.tryParse('${time}Z')?.toLocal(),
@@ -171,11 +176,22 @@ class Song {
   /// Null to play to the end.
   final Duration? trimEnd;
 
+  /// Integrated loudness in LUFS, or null if not measured yet.
+  final double? loudness;
+
   /// When the song was added to the library.
   final DateTime? addedAt;
 
   bool get isTrimmed => trimStart > Duration.zero || trimEnd != null;
   Duration get length => (trimEnd ?? duration) - trimStart;
+
+  /// Volume multiplier (0..1) that brings this song down to [targetLoudness].
+  /// Quiet or unmeasured songs stay at 1.0 so they never clip.
+  double get loudnessGain {
+    final lufs = loudness;
+    if (lufs == null || lufs <= targetLoudness) return 1.0;
+    return pow(10.0, (targetLoudness - lufs) / 20.0).toDouble().clamp(0.0, 1.0);
+  }
 
   bool matches(String query) {
     final q = query.trim().toLowerCase();

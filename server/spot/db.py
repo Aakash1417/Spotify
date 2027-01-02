@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS songs (
     -- Seconds. The player skips what is outside; the file keeps all its audio.
     trim_start REAL NOT NULL DEFAULT 0,
     trim_end REAL,
+    -- Integrated loudness in LUFS, or NULL until measured.
+    loudness REAL,
     added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS playlists (
@@ -72,6 +74,7 @@ SONG_COLUMNS_ADDED = {
     "audio_version": "INTEGER NOT NULL DEFAULT 1",
     "trim_start": "REAL NOT NULL DEFAULT 0",
     "trim_end": "REAL",
+    "loudness": "REAL",
     "added_at": "TEXT NOT NULL DEFAULT ''",
 }
 

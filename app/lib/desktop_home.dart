@@ -414,6 +414,13 @@ class _DesktopHomeState extends State<DesktopHome> {
             title: const Text('Server'),
             subtitle: Text(widget.store.api.server),
           ),
+          SwitchListTile(
+            secondary: const Icon(Icons.equalizer),
+            title: const Text('Even out volume'),
+            subtitle: const Text('Play songs at a similar volume'),
+            value: widget.store.normalizeVolume,
+            onChanged: widget.store.setNormalizeVolume,
+          ),
           SyncTile(store: widget.store),
           const SizedBox(height: 16),
           FilledButton.tonalIcon(

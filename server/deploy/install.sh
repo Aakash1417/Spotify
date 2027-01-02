@@ -51,12 +51,20 @@ export PLAYWRIGHT_BROWSERS_PATH=/opt/spot/browsers
 playwright=/opt/spot/server/.venv/bin/playwright
 if command -v dnf >/dev/null; then
   dnf -q -y install atk at-spi2-atk at-spi2-core libXcomposite libXdamage libXfixes \
-    libXrandr mesa-libgbm libxkbcommon alsa-lib nss
+    libXrandr mesa-libgbm libxkbcommon alsa-lib nss xz
 else
   "$playwright" install-deps chromium
 fi
 "$playwright" install --only-shell chromium
 chmod -R a+rX /opt/spot/browsers
+
+if ! command -v ffmpeg >/dev/null; then
+  tmp=$(mktemp -d)
+  curl -fsSL "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-${arch}-static.tar.xz" \
+    | tar -xJ -C "$tmp" --strip-components=1 --wildcards '*/ffmpeg'
+  install -m 755 "$tmp/ffmpeg" /usr/local/bin/ffmpeg
+  rm -rf "$tmp"
+fi
 
 if [ ! -x /usr/local/bin/caddy ]; then
   curl -fsSL -o /tmp/spot-caddy "https://caddyserver.com/api/download?os=linux&arch=$arch"

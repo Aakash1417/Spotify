@@ -67,6 +67,9 @@ class LibraryStore extends ChangeNotifier {
   /// Song IDs deleted while offline, waiting to be deleted on the server.
   Set<int> pendingDeletes = {};
 
+  /// Whether to level song volume to a shared loudness target.
+  bool normalizeVolume = true;
+
   /// Null until the first sync since the app was opened.
   final progress = ValueNotifier<SyncProgress?>(null);
 
@@ -91,6 +94,7 @@ class LibraryStore extends ChangeNotifier {
           pendingDeletes = ((json['pending_deletes'] as List?) ?? const [])
               .cast<int>()
               .toSet();
+          normalizeVolume = (json['normalize_volume'] as bool?) ?? true;
           library = Library.fromJson(json['library'] as Map<String, dynamic>);
         }
       } on Object {
@@ -125,10 +129,18 @@ class LibraryStore extends ChangeNotifier {
           'everything': syncEverything,
           'playlists': syncPlaylists.toList(),
           'pending_deletes': pendingDeletes.toList(),
+          'normalize_volume': normalizeVolume,
           'library': library.json,
         }),
       )
       ..renameSync(_state.path);
+  }
+
+  void setNormalizeVolume(bool value) {
+    if (normalizeVolume == value) return;
+    normalizeVolume = value;
+    _save();
+    notifyListeners();
   }
 
   Song? song(int id) => library?.byId[id];
